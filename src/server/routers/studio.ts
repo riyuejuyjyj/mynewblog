@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { hasDatabase } from "@/db";
-import { comments, posts } from "@/db/schema";
+import { comments, moments, posts } from "@/db/schema";
 import {
   isSupportedMediaReference,
   resolveStorageObjectUrl,
@@ -34,6 +34,14 @@ const postInput = z.object({
   readingMinutes: z.number().int().min(1).max(120).default(4),
   featured: z.boolean().default(false),
   published: z.boolean().default(false),
+});
+
+const momentInput = z.object({
+  id: z.string().optional(),
+  body: z.string().trim().min(1, "随笔内容不能为空").max(600, "随笔最多 600 字"),
+  location: z.string().trim().max(60).default(""),
+  accent: z.enum(["sakura", "sky", "wisteria", "mint"]).default("sakura"),
+  published: z.boolean().default(true),
 });
 
 const UNIQUE_SLUG_ATTEMPT_LIMIT = 100;
@@ -138,13 +146,34 @@ export const studioRouter = createTRPCRouter({
   upsertPost: studioProcedure.input(postInput).mutation(async ({ ctx, input }) => {
     assertDatabase();
 
+    const existing = input.id
+      ? (
+          await ctx.db
+            .select({
+              id: posts.id,
+              published: posts.published,
+              publishedAt: posts.publishedAt,
+            })
+            .from(posts)
+            .where(eq(posts.id, input.id))
+            .limit(1)
+        )[0]
+      : undefined;
+
+    if (input.id && !existing) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "Post not found.",
+      });
+    }
+
     const slug = input.id
       ? input.slug
       : await getAvailablePostSlug(ctx.db, input.slug);
 
     const slugConflict = input.id
       ? await ctx.db
-          .select({ id: posts.id })
+           .select({ id: posts.id })
           .from(posts)
           .where(and(eq(posts.slug, slug), ne(posts.id, input.id)))
           .limit(1)
@@ -156,6 +185,15 @@ export const studioRouter = createTRPCRouter({
         message: "This slug is already used.",
       });
     }
+
+    const now = new Date();
+    const publishedAt = !existing
+      ? now
+      : existing.published
+        ? existing.publishedAt
+        : input.published
+          ? now
+          : existing.publishedAt;
 
     const values = {
       slug,
@@ -170,13 +208,16 @@ export const studioRouter = createTRPCRouter({
       featured: input.featured,
       published: input.published,
       authorId: ctx.session.user.id,
-      publishedAt: new Date(),
+      publishedAt,
     };
 
     if (input.id) {
       const [updated] = await ctx.db
         .update(posts)
-        .set(values)
+        .set({
+          ...values,
+          updatedAt: now,
+        })
         .where(eq(posts.id, input.id))
         .returning();
 
@@ -214,5 +255,76 @@ export const studioRouter = createTRPCRouter({
       return {
         ok: true,
       };
+    }),
+
+  momentsList: studioProcedure
+    .input(
+      z
+        .object({
+          limit: z.number().int().min(1).max(100).default(60),
+        })
+        .default({ limit: 60 }),
+    )
+    .query(async ({ ctx, input }) => {
+      assertDatabase();
+
+      const rows = await ctx.db
+        .select()
+        .from(moments)
+        .orderBy(desc(moments.createdAt))
+        .limit(input.limit);
+
+      return rows.map((row) => ({
+        id: row.id,
+        body: row.body,
+        location: row.location ?? "",
+        accent: row.accent,
+        published: row.published,
+        createdAt: row.createdAt.toISOString(),
+      }));
+    }),
+
+  upsertMoment: studioProcedure
+    .input(momentInput)
+    .mutation(async ({ ctx, input }) => {
+      assertDatabase();
+
+      const values = {
+        body: input.body.trim(),
+        location: input.location.trim() || null,
+        accent: input.accent,
+        published: input.published,
+      };
+
+      if (input.id) {
+        const [updated] = await ctx.db
+          .update(moments)
+          .set(values)
+          .where(eq(moments.id, input.id))
+          .returning();
+
+        if (!updated) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "随笔记录不存在。",
+          });
+        }
+
+        return { id: updated.id };
+      }
+
+      const [created] = await ctx.db.insert(moments).values(values).returning();
+
+      return { id: created.id };
+    }),
+
+  deleteMoment: studioProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      assertDatabase();
+
+      await ctx.db.delete(moments).where(eq(moments.id, input.id));
+
+      return { ok: true };
     }),
 });

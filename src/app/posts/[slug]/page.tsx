@@ -28,7 +28,7 @@ export async function generateMetadata({
 
   if (!post) {
     return {
-      title: "Post not found",
+      title: "未找到文章",
     };
   }
 
@@ -85,7 +85,7 @@ function getArticleJsonLd(post: PublicPost) {
     "@type": "BlogPosting",
     articleSection: post.category,
     author: {
-      "@type": "Organization",
+      "@type": "Person",
       name: siteConfig.author,
     },
     dateModified: post.updatedAt ?? post.publishedAt,
@@ -135,6 +135,7 @@ export default async function PostPage({ params }: PostPageProps) {
         type="application/ld+json"
       />
       <PostArticle
+        key={post.slug}
         comments={comments}
         nextPost={nextPost}
         post={post}

@@ -22,15 +22,16 @@ function cleanSearchParam(value: string | string[] | undefined) {
   return param || undefined;
 }
 
+const archiveDescription =
+  "浏览晴空书房的全部公开文章：涵盖研究笔记、全栈工程随笔、读书札记与日常灵感碎片。";
+
 export const metadata: Metadata = {
   alternates: {
     canonical: "/posts",
   },
-  description:
-    "Browse every public MyNewBlog article across research notes, engineering essays, reading traces, and daily fragments.",
+  description: archiveDescription,
   openGraph: {
-    description:
-      "Browse every public MyNewBlog article across research notes, engineering essays, reading traces, and daily fragments.",
+    description: archiveDescription,
     locale: siteConfig.locale,
     siteName: siteConfig.name,
     title: "文章归档",
@@ -40,8 +41,7 @@ export const metadata: Metadata = {
   title: "文章归档",
   twitter: {
     card: "summary_large_image",
-    description:
-      "Browse every public MyNewBlog article across research notes, engineering essays, reading traces, and daily fragments.",
+    description: archiveDescription,
     title: "文章归档",
   },
 };

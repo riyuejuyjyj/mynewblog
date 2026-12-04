@@ -1,12 +1,15 @@
 "use client";
 
 import { ArrowUp, Disc3, Pause, Play, SkipForward } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { trpc } from "@/trpc/client";
 
 export function FloatingDock() {
+  const pathname = usePathname();
+  const isStudio = pathname?.startsWith("/studio") ?? false;
   const [scrollProgress, setScrollProgress] = useState(0);
   const [showTop, setShowTop] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
@@ -17,6 +20,7 @@ export function FloatingDock() {
   const playlistQuery = trpc.music.playlist.useQuery(
     { includeDisabled: false, limit: 20 },
     {
+      enabled: !isStudio,
       staleTime: 1000 * 60 * 10,
       retry: false,
     },
@@ -47,9 +51,13 @@ export function FloatingDock() {
     }
 
     updateScroll();
+    const raf = window.requestAnimationFrame(updateScroll);
     window.addEventListener("scroll", updateScroll, { passive: true });
-    return () => window.removeEventListener("scroll", updateScroll);
-  }, []);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", updateScroll);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -59,14 +67,14 @@ export function FloatingDock() {
       audio.src = activeTrack.audioUrl;
     }
 
-    if (playing) {
+    if (playing && !isStudio) {
       void audio.play().catch(() => {
         setPlaying(false);
       });
     } else {
       audio.pause();
     }
-  }, [activeTrack, playing]);
+  }, [activeTrack, isStudio, playing]);
 
   function togglePlayback() {
     if (!activeTrack) return;
@@ -90,7 +98,12 @@ export function FloatingDock() {
   const progressPercent = Math.round(scrollProgress * 100);
 
   return (
-    <div className="fixed bottom-5 right-4 z-40 flex flex-col items-end gap-2.5 sm:bottom-6 sm:right-6">
+    <div
+      className={cn(
+        "fixed bottom-5 right-4 z-40 flex flex-col items-end gap-2.5 sm:bottom-6 sm:right-6",
+        isStudio && "pointer-events-none hidden",
+      )}
+    >
       <audio
         ref={audioRef}
         preload="none"

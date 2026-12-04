@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { FloatingDock } from "@/components/layout/floating-dock";
 import { ThemeProvider } from "@/components/theme-provider";
+import { blogConfig } from "@/config/site";
 import { siteConfig } from "@/lib/site-metadata";
 import { TRPCReactProvider } from "@/trpc/provider";
 import "./globals.css";
@@ -52,6 +54,12 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   openGraph: {
     description: siteConfig.description,
+    images: [
+      {
+        alt: `${blogConfig.brandPrefix}${blogConfig.brandConnector}${blogConfig.brandSuffix}`,
+        url: blogConfig.images.heroDay,
+      },
+    ],
     locale: siteConfig.locale,
     siteName: siteConfig.name,
     title: siteConfig.name,
@@ -71,12 +79,13 @@ export const metadata: Metadata = {
     index: true,
   },
   title: {
-    default: siteConfig.name,
+    default: `${blogConfig.brandPrefix}${blogConfig.brandConnector}${blogConfig.brandSuffix}`,
     template: `%s | ${siteConfig.name}`,
   },
   twitter: {
     card: "summary_large_image",
     description: siteConfig.description,
+    images: [blogConfig.images.heroDay],
     title: siteConfig.name,
   },
 };
@@ -98,7 +107,10 @@ export default function RootLayout({
       </head>
       <body className="min-h-full overflow-x-hidden bg-background text-foreground">
         <ThemeProvider>
-          <TRPCReactProvider>{children}</TRPCReactProvider>
+          <TRPCReactProvider>
+            {children}
+            <FloatingDock />
+          </TRPCReactProvider>
         </ThemeProvider>
       </body>
     </html>

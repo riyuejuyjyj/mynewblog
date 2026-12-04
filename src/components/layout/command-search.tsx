@@ -27,6 +27,7 @@ type SearchItem = {
   href: string;
   id: string;
   kind: "page" | "post";
+  searchText: string;
   subtitle: string;
   title: string;
 };
@@ -37,8 +38,8 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const postsQuery = trpc.blog.feed.useQuery(
-    { limit: 60 },
+  const postsQuery = trpc.blog.searchIndex.useQuery(
+    { limit: 80 },
     {
       enabled: open,
       staleTime: 1000 * 60 * 5,
@@ -77,30 +78,33 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
       href: item.href,
       id: `page:${item.href}`,
       kind: "page",
+      searchText: `${item.label} ${item.href}`.toLowerCase(),
       subtitle: `前往 ${item.label}`,
       title: item.label,
     }));
 
-    const postItems: SearchItem[] = (postsQuery.data ?? []).map((post) => ({
-      badge: post.category,
-      href: `/posts/${post.slug}`,
-      id: `post:${post.id}`,
-      kind: "post",
-      subtitle: `${post.excerpt} · ${post.tags.map((t) => `#${t}`).join(" ")}`,
-      title: post.title,
-    }));
+    const postItems: SearchItem[] = (postsQuery.data ?? []).map((post) => {
+      const tagsLabel = post.tags.map((t) => `#${t}`).join(" ");
+      return {
+        badge: post.category,
+        href: `/posts/${post.slug}`,
+        id: `post:${post.id}`,
+        kind: "post",
+        searchText: `${post.title} ${post.category} ${post.excerpt} ${tagsLabel} ${post.snippet}`.toLowerCase(),
+        subtitle: `${post.excerpt}${tagsLabel ? ` · ${tagsLabel}` : ""}`,
+        title: post.title,
+      };
+    });
 
     if (!keyword) {
       return [...postItems.slice(0, 6), ...pageShortcuts];
     }
 
     const matchedPosts = postItems.filter((item) =>
-      `${item.title} ${item.badge} ${item.subtitle}`
-        .toLowerCase()
-        .includes(keyword),
+      item.searchText.includes(keyword),
     );
     const matchedPages = pageShortcuts.filter((item) =>
-      `${item.title} ${item.subtitle}`.toLowerCase().includes(keyword),
+      item.searchText.includes(keyword),
     );
 
     return [...matchedPosts.slice(0, 10), ...matchedPages];

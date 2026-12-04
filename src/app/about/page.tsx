@@ -14,7 +14,6 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { WritingHeatmap } from "@/components/home/writing-heatmap";
-import { FloatingDock } from "@/components/layout/floating-dock";
 import { HeroWaves } from "@/components/layout/hero-waves";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
@@ -268,7 +267,6 @@ export default async function AboutPage() {
         </section>
       </main>
 
-      <FloatingDock />
       <SiteFooter />
     </div>
   );

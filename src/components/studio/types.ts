@@ -2,6 +2,7 @@ export type StudioView =
   | "dashboard"
   | "posts"
   | "editor"
+  | "moments"
   | "media"
   | "music"
   | "comments";
@@ -57,6 +58,17 @@ export type StudioMediaAsset = {
   contentType: string;
   sizeBytes: number;
   altText: string | null;
+  createdAt: string;
+};
+
+export type StudioMomentAccent = "sakura" | "sky" | "wisteria" | "mint";
+
+export type StudioMoment = {
+  id: string;
+  body: string;
+  location: string;
+  accent: string;
+  published: boolean;
   createdAt: string;
 };
 

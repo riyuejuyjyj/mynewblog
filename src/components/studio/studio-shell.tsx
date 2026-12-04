@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   ChevronRight,
+  Feather,
   FileText,
   GalleryHorizontalEnd,
   Home,
@@ -53,6 +54,12 @@ const navItems = [
     label: "写作台",
     description: "富文本与排版",
     icon: PenLine,
+  },
+  {
+    id: "moments",
+    label: "生活碎片",
+    description: "日常随笔与状态",
+    icon: Feather,
   },
   {
     id: "media",

@@ -14,6 +14,7 @@ import {
 } from "@/components/studio/hooks/use-studio-upload";
 import { MarkdownEditor } from "@/components/studio/markdown-editor";
 import { MediaBoard } from "@/components/studio/media-board";
+import { MomentsBoard } from "@/components/studio/moments-board";
 import { MusicBoard } from "@/components/studio/music-board";
 import { PostsBoard } from "@/components/studio/posts-board";
 import { StudioDashboard } from "@/components/studio/studio-dashboard";
@@ -22,6 +23,7 @@ import { StudioShell } from "@/components/studio/studio-shell";
 import { emptyForm, postToForm, slugify } from "@/components/studio/studio-utils";
 import type {
   StudioMediaAsset,
+  StudioMomentAccent,
   StudioPost,
   StudioPostForm,
   StudioView,
@@ -76,6 +78,25 @@ export function StudioExperience() {
     { limit: 40, status: "all" },
     { enabled: auth.isAuthenticated },
   );
+  const moments = trpc.studio.momentsList.useQuery(
+    { limit: 60 },
+    { enabled: auth.isAuthenticated },
+  );
+
+  const upsertMoment = trpc.studio.upsertMoment.useMutation({
+    onSuccess: async () => {
+      await utils.studio.momentsList.invalidate();
+      await utils.blog.moments.invalidate();
+      await utils.blog.dashboard.invalidate();
+    },
+  });
+  const deleteMoment = trpc.studio.deleteMoment.useMutation({
+    onSuccess: async () => {
+      await utils.studio.momentsList.invalidate();
+      await utils.blog.moments.invalidate();
+      await utils.blog.dashboard.invalidate();
+    },
+  });
 
   const deleteAsset = trpc.storage.deleteAsset.useMutation({
     onSuccess: async () => {
@@ -248,6 +269,17 @@ export function StudioExperience() {
     }
   }
 
+  async function saveMoment(input: {
+    id?: string;
+    body: string;
+    location: string;
+    accent: StudioMomentAccent;
+    published: boolean;
+  }) {
+    await upsertMoment.mutateAsync(input);
+    pushOperation(`${input.id ? "更新" : "发布"}随笔：${input.body.slice(0, 20)}`);
+  }
+
   function renderWorkspace() {
     switch (activeView) {
       case "dashboard":
@@ -269,6 +301,20 @@ export function StudioExperience() {
             onDelete={(post) => deletePost.mutate({ id: post.id })}
             onEdit={editPost}
             onNew={startNewPost}
+          />
+        );
+      case "moments":
+        return (
+          <MomentsBoard
+            isDeleting={deleteMoment.isPending}
+            isLoading={moments.isLoading}
+            isSaving={upsertMoment.isPending}
+            moments={moments.data ?? []}
+            onDelete={(id) => {
+              deleteMoment.mutate({ id });
+              pushOperation("删除了一条生活碎片");
+            }}
+            onSave={saveMoment}
           />
         );
       case "media":

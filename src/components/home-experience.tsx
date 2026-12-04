@@ -25,7 +25,6 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { AnimeHero } from "@/components/home/anime-hero";
 import { WritingHeatmap } from "@/components/home/writing-heatmap";
-import { FloatingDock } from "@/components/layout/floating-dock";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Badge } from "@/components/ui/badge";
@@ -703,7 +702,6 @@ export function HomeExperience({
         </div>
       </main>
 
-      <FloatingDock />
       <SiteFooter />
     </div>
   );

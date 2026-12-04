@@ -21,19 +21,27 @@ import {
 import { motion, useScroll, useSpring } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
-import { FloatingDock } from "@/components/layout/floating-dock";
 import { HeroWaves } from "@/components/layout/hero-waves";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { PostComments } from "@/components/post/post-comments";
 import { MarkdownPreview } from "@/components/studio/markdown-preview";
+import { useBlogTheme } from "@/components/theme-provider";
 import { blogConfig } from "@/config/site";
 import type { PublicComment, PublicPost } from "@/lib/blog-data";
 import { getCategoryPath, getTagPath } from "@/lib/blog-taxonomy";
 import { extractMarkdownHeadings } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
+import { trpc } from "@/trpc/client";
 
 type PostArticleProps = {
   comments: PublicComment[];
@@ -73,12 +81,35 @@ function buildMarkdownDocument(post: PublicPost) {
   ].join("\n");
 }
 
+const LIKE_BURST_VECTORS = [
+  { x: -22, y: -20 },
+  { x: 0, y: -28 },
+  { x: 22, y: -20 },
+  { x: -24, y: 10 },
+  { x: 24, y: 10 },
+  { x: 2, y: 22 },
+];
+
+function spawnLikePetals(x: number, y: number) {
+  for (const vector of LIKE_BURST_VECTORS) {
+    const spark = document.createElement("span");
+    spark.className = "nav-petal-spark";
+    spark.style.left = `${x}px`;
+    spark.style.top = `${y}px`;
+    spark.style.setProperty("--burst-x", `${vector.x}px`);
+    spark.style.setProperty("--burst-y", `${vector.y}px`);
+    document.body.appendChild(spark);
+    window.setTimeout(() => spark.remove(), 680);
+  }
+}
+
 export function PostArticle({
   comments,
   nextPost,
   post,
   previousPost,
 }: PostArticleProps) {
+  const { motionLevel, petalsEnabled } = useBlogTheme();
   const headings = useMemo(
     () => extractMarkdownHeadings(post.content),
     [post.content],
@@ -91,8 +122,81 @@ export function PostArticle({
   const [copiedAction, setCopiedAction] = useState<"markdown" | "link" | null>(
     null,
   );
+  const [viewCount, setViewCount] = useState(post.viewCount);
+  const [likeCount, setLikeCount] = useState(post.likeCount);
+  const [likedOverride, setLikedOverride] = useState<boolean | null>(null);
   const [silkIndicator, setSilkIndicator] = useState({ height: 24, top: 0 });
   const tocLinkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+
+  const storedLiked = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("storage", onStoreChange);
+      return () => window.removeEventListener("storage", onStoreChange);
+    },
+    () => {
+      try {
+        return window.localStorage.getItem(`mynewblog:liked:${post.slug}`) === "1";
+      } catch {
+        return false;
+      }
+    },
+    () => false,
+  );
+  const liked = likedOverride ?? storedLiked;
+
+  const recordViewMutation = trpc.blog.recordView.useMutation({
+    onSuccess: (data) => {
+      setViewCount((current) =>
+        typeof data.viewCount === "number" ? data.viewCount : current + 1,
+      );
+    },
+  });
+  const toggleLikeMutation = trpc.blog.toggleLike.useMutation({
+    onSuccess: (data) => {
+      if (typeof data.likeCount === "number") {
+        setLikeCount(data.likeCount);
+      }
+    },
+  });
+
+  useEffect(() => {
+    try {
+      const viewedKey = `mynewblog:viewed:${post.slug}`;
+      if (!window.sessionStorage.getItem(viewedKey)) {
+        window.sessionStorage.setItem(viewedKey, "1");
+        recordViewMutation.mutate({ slug: post.slug });
+      }
+    } catch {
+      // Ignore storage errors in private browsing modes
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post.slug]);
+
+  function handleToggleLike(event: MouseEvent<HTMLButtonElement>) {
+    const nextLiked = !liked;
+    setLikedOverride(nextLiked);
+    setLikeCount((current) =>
+      nextLiked ? current + 1 : Math.max(0, current - 1),
+    );
+
+    if (nextLiked && motionLevel === "full" && petalsEnabled) {
+      spawnLikePetals(event.clientX, event.clientY);
+    }
+
+    try {
+      const likedKey = `mynewblog:liked:${post.slug}`;
+      if (nextLiked) {
+        window.localStorage.setItem(likedKey, "1");
+      } else {
+        window.localStorage.removeItem(likedKey);
+      }
+    } catch {}
+
+    toggleLikeMutation.mutate({
+      slug: post.slug,
+      action: nextLiked ? "like" : "unlike",
+    });
+  }
 
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
@@ -251,12 +355,28 @@ export function PostArticle({
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/14 px-3 py-1.5 backdrop-blur-md">
                 <Eye className="size-3.5" />
-                {post.viewCount}
+                {viewCount}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/14 px-3 py-1.5 backdrop-blur-md">
-                <Heart className="size-3.5 text-pink-200" />
-                {post.likeCount}
-              </span>
+              <button
+                type="button"
+                aria-pressed={liked}
+                onClick={handleToggleLike}
+                title={liked ? "取消喜欢" : "点个喜欢"}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 backdrop-blur-md transition hover:scale-105 active:scale-95",
+                  liked
+                    ? "bg-accent-500 text-white shadow-sm shadow-accent-500/40"
+                    : "bg-white/14 text-white/90 hover:bg-white/24",
+                )}
+              >
+                <Heart
+                  className={cn(
+                    "size-3.5",
+                    liked ? "fill-current text-white" : "text-pink-200",
+                  )}
+                />
+                {likeCount}
+              </button>
             </div>
           </div>
         </div>
@@ -340,8 +460,28 @@ export function PostArticle({
                   ))}
                 </div>
 
-                {/* Koharu-inspired Post Actions (Copy MD / Download .md / Copy Link) */}
-                <div className="flex items-center gap-1.5">
+                {/* Koharu-inspired Post Actions (Like / Copy MD / Download .md / Copy Link) */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={liked}
+                    onClick={handleToggleLike}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition active:scale-95",
+                      liked
+                        ? "border-accent-400 bg-accent-50 text-accent-700 dark:border-accent-400/50 dark:bg-accent-500/20 dark:text-accent-200"
+                        : "border-slate-200/80 bg-surface-muted/60 text-slate-600 hover:border-accent-300 hover:text-accent-600 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:text-accent-200",
+                    )}
+                  >
+                    <Heart
+                      className={cn(
+                        "size-3",
+                        liked ? "fill-current text-accent-500" : "",
+                      )}
+                    />
+                    <span>{liked ? "已喜欢" : "喜欢"}</span>
+                    <span className="font-mono">{likeCount}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void copyMarkdown()}
@@ -525,13 +665,13 @@ export function PostArticle({
                 </div>
                 <div>
                   <p className="font-mono text-sm font-bold">
-                    {post.viewCount}
+                    {viewCount}
                   </p>
                   <p className="text-[10px] text-slate-400">浏览</p>
                 </div>
                 <div>
                   <p className="font-mono text-sm font-bold">
-                    {post.likeCount}
+                    {likeCount}
                   </p>
                   <p className="text-[10px] text-slate-400">喜欢</p>
                 </div>
@@ -600,7 +740,6 @@ export function PostArticle({
         </div>
       </main>
 
-      <FloatingDock />
       <SiteFooter />
     </div>
   );
