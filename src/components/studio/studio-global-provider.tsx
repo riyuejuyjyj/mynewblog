@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -15,6 +16,10 @@ import { useStudioMusicActions } from "@/components/studio/hooks/use-studio-musi
 import { useStudioUpload } from "@/components/studio/hooks/use-studio-upload";
 import { MusicBoard } from "@/components/studio/music-board";
 import type { StudioView, UploadFolder } from "@/components/studio/types";
+import {
+  GLOBAL_MUSIC_COMMAND_EVENT,
+  type GlobalMusicCommandDetail,
+} from "@/lib/global-ui-events";
 
 type StudioGlobalContextValue = {
   activeView: StudioView;
@@ -61,6 +66,26 @@ export function StudioGlobalProvider({ children }: { children: ReactNode }) {
     setActiveView("music");
     router.push("/studio");
   }, [router]);
+
+  useEffect(() => {
+    if (!auth.isAuthenticated) return;
+
+    function handleMusicCommand(event: Event) {
+      const action = (event as CustomEvent<GlobalMusicCommandDetail>).detail
+        ?.action;
+      if (action === "open-library") {
+        openStudioMusicLibrary();
+      }
+    }
+
+    window.addEventListener(GLOBAL_MUSIC_COMMAND_EVENT, handleMusicCommand);
+    return () => {
+      window.removeEventListener(
+        GLOBAL_MUSIC_COMMAND_EVENT,
+        handleMusicCommand,
+      );
+    };
+  }, [auth.isAuthenticated, openStudioMusicLibrary]);
 
   const contextValue = useMemo<StudioGlobalContextValue>(
     () => ({

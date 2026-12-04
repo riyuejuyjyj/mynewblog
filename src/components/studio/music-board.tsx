@@ -12,6 +12,12 @@ import {
 import { createPortal } from "react-dom";
 
 import { MusicBackgroundPlayer } from "@/components/studio/music/music-background-player";
+import {
+  clearMusicSnapshot,
+  GLOBAL_MUSIC_COMMAND_EVENT,
+  type GlobalMusicCommandDetail,
+  publishMusicSnapshot,
+} from "@/lib/global-ui-events";
 import { MusicBottomPlayer } from "@/components/studio/music/music-bottom-player";
 import {
   type DownloadStorageFilter,
@@ -2449,6 +2455,66 @@ export function MusicBoard({
           {immersivePlayer}
         </motion.section>
   );
+
+  const globalMusicHandlersRef = useRef({ nextTrack, togglePlay });
+  useEffect(() => {
+    globalMusicHandlersRef.current = { nextTrack, togglePlay };
+  });
+
+  const globalMusicTitle =
+    currentTrack?.title ?? safeSelectedCandidate?.title ?? "";
+  const globalMusicArtist =
+    currentTrack?.artist ?? safeSelectedCandidate?.artist ?? "";
+  const hasStudioMusicCandidate = Boolean(
+    currentTrack || safeSelectedCandidate || tracks.length > 0,
+  );
+  const canStudioSkipNext = activeQueueItems.length > 1 || tracks.length > 1;
+
+  useEffect(() => {
+    if (!hasStudioMusicCandidate) {
+      clearMusicSnapshot("studio");
+      return;
+    }
+
+    publishMusicSnapshot({
+      artist: globalMusicArtist || "创作室曲库",
+      available: true,
+      canNext: canStudioSkipNext,
+      isPlaying,
+      source: "studio",
+      title: globalMusicTitle || "点击播放音乐",
+    });
+
+    return () => {
+      clearMusicSnapshot("studio");
+    };
+  }, [
+    canStudioSkipNext,
+    globalMusicArtist,
+    globalMusicTitle,
+    hasStudioMusicCandidate,
+    isPlaying,
+  ]);
+
+  useEffect(() => {
+    function handleMusicCommand(event: Event) {
+      const action = (event as CustomEvent<GlobalMusicCommandDetail>).detail
+        ?.action;
+      if (action === "toggle") {
+        globalMusicHandlersRef.current.togglePlay();
+      } else if (action === "next") {
+        globalMusicHandlersRef.current.nextTrack();
+      }
+    }
+
+    window.addEventListener(GLOBAL_MUSIC_COMMAND_EVENT, handleMusicCommand);
+    return () => {
+      window.removeEventListener(
+        GLOBAL_MUSIC_COMMAND_EVENT,
+        handleMusicCommand,
+      );
+    };
+  }, []);
 
   return (
     <>

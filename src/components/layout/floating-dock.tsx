@@ -5,6 +5,12 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useStudioGlobal } from "@/components/studio/studio-global-provider";
+import {
+  clearMusicSnapshot,
+  GLOBAL_MUSIC_COMMAND_EVENT,
+  type GlobalMusicCommandDetail,
+  publishMusicSnapshot,
+} from "@/lib/global-ui-events";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/trpc/client";
 
@@ -78,6 +84,51 @@ export function FloatingDock() {
       audio.pause();
     }
   }, [activeTrack, hasStudioPlayer, isStudio, playing]);
+
+  useEffect(() => {
+    if (hasStudioPlayer || isStudio || !activeTrack) {
+      clearMusicSnapshot("guest");
+      return;
+    }
+
+    publishMusicSnapshot({
+      artist: activeTrack.artist,
+      available: true,
+      canNext: playableTracks.length > 1,
+      isPlaying: playing,
+      source: "guest",
+      title: activeTrack.title,
+    });
+
+    return () => {
+      clearMusicSnapshot("guest");
+    };
+  }, [activeTrack, hasStudioPlayer, isStudio, playableTracks.length, playing]);
+
+  useEffect(() => {
+    if (hasStudioPlayer || isStudio || !activeTrack) return;
+
+    function handleMusicCommand(event: Event) {
+      const action = (event as CustomEvent<GlobalMusicCommandDetail>).detail
+        ?.action;
+      if (action === "toggle") {
+        setPlayerExpanded(true);
+        setPlaying((current) => !current);
+      } else if (action === "next" && playableTracks.length > 1) {
+        setPlayerExpanded(true);
+        setTrackIndex((current) => (current + 1) % playableTracks.length);
+        setPlaying(true);
+      }
+    }
+
+    window.addEventListener(GLOBAL_MUSIC_COMMAND_EVENT, handleMusicCommand);
+    return () => {
+      window.removeEventListener(
+        GLOBAL_MUSIC_COMMAND_EVENT,
+        handleMusicCommand,
+      );
+    };
+  }, [activeTrack, hasStudioPlayer, isStudio, playableTracks.length]);
 
   function togglePlayback() {
     if (!activeTrack) return;

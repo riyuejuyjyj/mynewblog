@@ -7,9 +7,10 @@ import {
   FolderOpen,
   FolderPlus,
   MoreHorizontal,
+  Sparkles,
   Trash2,
 } from "lucide-react";
-import { type MouseEvent, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   buildChildrenMap,
@@ -73,17 +74,76 @@ export function EditorWorkspaceSidebar({
   const [pendingTreeDeleteId, setPendingTreeDeleteId] = useState<string | null>(
     null,
   );
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   const childrenMap = useMemo(() => buildChildrenMap(nodes), [nodes]);
   const pendingTreeDeleteNode = useMemo(
     () => nodes.find((node) => node.id === pendingTreeDeleteId) ?? null,
     [nodes, pendingTreeDeleteId],
   );
+  const contextTargetNode = useMemo(
+    () =>
+      contextMenu
+        ? (nodes.find((node) => node.id === contextMenu.nodeId) ?? null)
+        : null,
+    [contextMenu, nodes],
+  );
+
+  useEffect(() => {
+    if (!contextMenu) return;
+
+    function handleMouseDown(event: globalThis.MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        onContextMenuChange(null);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onContextMenuChange(null);
+      }
+    }
+
+    function closeMenu() {
+      onContextMenuChange(null);
+    }
+
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", closeMenu, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("resize", closeMenu);
+
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", closeMenu, { capture: true });
+      window.removeEventListener("resize", closeMenu);
+    };
+  }, [contextMenu, onContextMenuChange]);
 
   function openContextMenu(event: MouseEvent, nodeId = ROOT_NODE_ID) {
+    if (event.shiftKey) {
+      onContextMenuChange(null);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    onContextMenuChange({ nodeId, x: event.clientX, y: event.clientY });
+
+    const menuWidth = 208;
+    const menuHeight = 178;
+    const clampedX = Math.min(
+      Math.max(12, event.clientX),
+      Math.max(12, window.innerWidth - menuWidth - 12),
+    );
+    const clampedY = Math.min(
+      Math.max(12, event.clientY),
+      Math.max(12, window.innerHeight - menuHeight - 12),
+    );
+
+    onContextMenuChange({ nodeId, x: clampedX, y: clampedY });
   }
 
   function toggleFolder(nodeId: string) {
@@ -246,13 +306,14 @@ export function EditorWorkspaceSidebar({
   return (
     <>
       <aside
+        data-custom-context-menu="workspace-tree"
         className="studio-panel flex min-h-[360px] flex-col overflow-hidden xl:min-h-[760px]"
         onContextMenu={(event) => openContextMenu(event)}
       >
         <div className="border-b border-white/35 px-4 py-4 dark:border-white/10">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-coral-700 dark:text-coral-200">
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-accent-600 dark:text-accent-300">
                 Workspace
               </p>
               <h2 className="mt-1 text-lg font-black tracking-[0]">文档树</h2>
@@ -302,7 +363,7 @@ export function EditorWorkspaceSidebar({
                     className={cn(
                       "flex h-9 w-full items-center gap-2 rounded-xl px-2 text-left text-xs font-bold transition",
                       selectedPostId === post.id
-                        ? "bg-coral-100 text-coral-950 dark:bg-coral-400/20 dark:text-coral-100"
+                        ? "bg-accent-50 text-accent-700 dark:bg-accent-500/20 dark:text-accent-200"
                         : "text-slate-600 hover:bg-white/55 dark:text-slate-300 dark:hover:bg-white/10",
                     )}
                   >
@@ -324,34 +385,67 @@ export function EditorWorkspaceSidebar({
 
       {contextMenu ? (
         <div
-          className="fixed z-50 w-44 overflow-hidden rounded-2xl border border-white/55 bg-white/90 p-1 shadow-2xl shadow-slate-950/15 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/90"
+          ref={menuRef}
+          role="menu"
+          aria-label="文档树快捷菜单"
+          data-custom-context-menu="workspace-tree"
+          className="anime-glass fixed z-[95] w-52 overflow-hidden rounded-2xl p-1.5 shadow-2xl shadow-slate-950/18 select-none dark:shadow-black/60"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(event) => event.stopPropagation()}
+          onContextMenu={(event) => {
+            if (!event.shiftKey) {
+              event.preventDefault();
+            }
+          }}
         >
-          <button
-            type="button"
-            onClick={() => requestCreate("folder", contextMenu.nodeId)}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-950/5 dark:text-slate-200 dark:hover:bg-white/10"
-          >
-            <FolderPlus className="size-4" />
-            新建目录
-          </button>
-          <button
-            type="button"
-            onClick={() => requestCreate("doc", contextMenu.nodeId)}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-950/5 dark:text-slate-200 dark:hover:bg-white/10"
-          >
-            <FilePlus2 className="size-4" />
-            新建文档
-          </button>
-          <button
-            type="button"
-            onClick={() => requestDeleteNode(contextMenu.nodeId)}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-coral-700 transition hover:bg-coral-100 dark:text-coral-200 dark:hover:bg-coral-400/10"
-          >
-            <Trash2 className="size-4" />
-            删除
-          </button>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-accent-400/80 via-sky-400/70 to-accent-400/80"
+          />
+          <div className="flex items-center gap-1.5 border-b border-slate-200/70 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 dark:border-white/10">
+            <Sparkles className="size-3 shrink-0 text-accent-500" />
+            <span className="truncate">
+              {contextMenu.nodeId === CURRENT_DOC_ID
+                ? normalizeDocName(formTitle || "当前文章")
+                : (contextTargetNode?.name ?? "文档树")}
+            </span>
+          </div>
+          <div className="space-y-0.5 pt-1">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => requestCreate("folder", contextMenu.nodeId)}
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-accent-50 hover:text-accent-700 dark:text-slate-200 dark:hover:bg-accent-500/20 dark:hover:text-accent-200"
+            >
+              <FolderPlus className="size-3.5 text-accent-500" />
+              <span>新建目录</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => requestCreate("doc", contextMenu.nodeId)}
+              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-accent-50 hover:text-accent-700 dark:text-slate-200 dark:hover:bg-accent-500/20 dark:hover:text-accent-200"
+            >
+              <FilePlus2 className="size-3.5 text-accent-500" />
+              <span>新建文档</span>
+            </button>
+            {contextMenu.nodeId !== ROOT_NODE_ID &&
+            contextMenu.nodeId !== CURRENT_DOC_ID ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => requestDeleteNode(contextMenu.nodeId)}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/15"
+              >
+                <Trash2 className="size-3.5" />
+                <span>删除此项</span>
+              </button>
+            ) : (
+              <div className="px-2.5 py-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+                默认节点不可删除
+              </div>
+            )}
+          </div>
         </div>
       ) : null}
 

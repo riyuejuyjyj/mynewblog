@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { CommandSearch } from "@/components/layout/command-search";
 import { FloatingDock } from "@/components/layout/floating-dock";
+import { SiteContextMenu } from "@/components/layout/site-context-menu";
 import { StudioGlobalProvider } from "@/components/studio/studio-global-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { blogConfig } from "@/config/site";
@@ -113,6 +115,8 @@ export default function RootLayout({
             <StudioGlobalProvider>
               {children}
               <FloatingDock />
+              <CommandSearch />
+              <SiteContextMenu />
             </StudioGlobalProvider>
           </TRPCReactProvider>
         </ThemeProvider>

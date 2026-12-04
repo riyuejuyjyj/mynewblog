@@ -17,10 +17,10 @@ import { usePathname } from "next/navigation";
 import { type MouseEvent, useEffect, useState } from "react";
 
 import { AccentPicker } from "@/components/accent-picker";
-import { CommandSearch } from "@/components/layout/command-search";
 import { useBlogTheme } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { blogConfig } from "@/config/site";
+import { openGlobalSearch } from "@/lib/global-ui-events";
 import { cn } from "@/lib/utils";
 
 type SiteHeaderProps = {
@@ -62,7 +62,6 @@ export function SiteHeader({ overlayHero = true }: SiteHeaderProps) {
   const { motionLevel, petalsEnabled } = useBlogTheme();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -206,7 +205,7 @@ export function SiteHeader({ overlayHero = true }: SiteHeaderProps) {
               type="button"
               aria-label="全站搜索"
               title="全站快捷搜索 (Ctrl+K)"
-              onClick={() => setSearchOpen(true)}
+              onClick={() => openGlobalSearch()}
               className={cn(
                 "inline-flex h-9 items-center gap-2 rounded-full border px-2.5 text-xs font-medium transition duration-200 sm:px-3",
                 isTransparent
@@ -271,8 +270,6 @@ export function SiteHeader({ overlayHero = true }: SiteHeaderProps) {
           </div>
         ) : null}
       </header>
-
-      <CommandSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </>
   );
 }

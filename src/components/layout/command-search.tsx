@@ -14,12 +14,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { blogConfig } from "@/config/site";
+import {
+  GLOBAL_SEARCH_EVENT,
+  type GlobalSearchEventDetail,
+} from "@/lib/global-ui-events";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/trpc/client";
 
 type CommandSearchProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 type SearchItem = {
@@ -32,11 +36,18 @@ type SearchItem = {
   title: string;
 };
 
-export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
+export function CommandSearch({
+  open: controlledOpen,
+  onOpenChange,
+}: CommandSearchProps = {}) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = onOpenChange ?? setInternalOpen;
 
   const postsQuery = trpc.blog.searchIndex.useQuery(
     { limit: 80 },
@@ -50,16 +61,29 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        onOpenChange(!open);
+        setOpen(!open);
       } else if (event.key === "Escape" && open) {
         event.preventDefault();
-        onOpenChange(false);
+        setOpen(false);
       }
     }
 
+    function handleOpenSearchEvent(event: Event) {
+      const detail = (event as CustomEvent<GlobalSearchEventDetail>).detail;
+      if (typeof detail?.query === "string") {
+        setQuery(detail.query);
+        setActiveIndex(0);
+      }
+      setOpen(true);
+    }
+
     document.addEventListener("keydown", handleGlobalKeyDown);
-    return () => document.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [onOpenChange, open]);
+    window.addEventListener(GLOBAL_SEARCH_EVENT, handleOpenSearchEvent);
+    return () => {
+      document.removeEventListener("keydown", handleGlobalKeyDown);
+      window.removeEventListener(GLOBAL_SEARCH_EVENT, handleOpenSearchEvent);
+    };
+  }, [open, setOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -114,7 +138,7 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
     results.length === 0 ? 0 : Math.min(activeIndex, results.length - 1);
 
   function navigateTo(href: string) {
-    onOpenChange(false);
+    setOpen(false);
     setQuery("");
     router.push(href);
   }
@@ -145,7 +169,7 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
       role="dialog"
       aria-modal="true"
       aria-label="全站快捷搜索"
-      onClick={() => onOpenChange(false)}
+      onClick={() => setOpen(false)}
       className="fixed inset-0 z-[85] flex items-start justify-center bg-slate-950/55 px-4 pt-[12vh] backdrop-blur-md"
     >
       <div
