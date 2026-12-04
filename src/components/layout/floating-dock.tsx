@@ -4,12 +4,15 @@ import { ArrowUp, Disc3, Pause, Play, SkipForward } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useStudioGlobal } from "@/components/studio/studio-global-provider";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/trpc/client";
 
 export function FloatingDock() {
   const pathname = usePathname();
+  const { auth } = useStudioGlobal();
   const isStudio = pathname?.startsWith("/studio") ?? false;
+  const hasStudioPlayer = auth.isAuthenticated;
   const [scrollProgress, setScrollProgress] = useState(0);
   const [showTop, setShowTop] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
@@ -20,7 +23,7 @@ export function FloatingDock() {
   const playlistQuery = trpc.music.playlist.useQuery(
     { includeDisabled: false, limit: 20 },
     {
-      enabled: !isStudio,
+      enabled: !isStudio && !hasStudioPlayer,
       staleTime: 1000 * 60 * 10,
       retry: false,
     },
@@ -67,14 +70,14 @@ export function FloatingDock() {
       audio.src = activeTrack.audioUrl;
     }
 
-    if (playing && !isStudio) {
+    if (playing && !isStudio && !hasStudioPlayer) {
       void audio.play().catch(() => {
         setPlaying(false);
       });
     } else {
       audio.pause();
     }
-  }, [activeTrack, isStudio, playing]);
+  }, [activeTrack, hasStudioPlayer, isStudio, playing]);
 
   function togglePlayback() {
     if (!activeTrack) return;
@@ -100,7 +103,8 @@ export function FloatingDock() {
   return (
     <div
       className={cn(
-        "fixed bottom-5 right-4 z-40 flex flex-col items-end gap-2.5 sm:bottom-6 sm:right-6",
+        "fixed right-4 z-40 flex flex-col items-end gap-2.5 sm:right-6",
+        hasStudioPlayer ? "bottom-40 sm:bottom-44" : "bottom-5 sm:bottom-6",
         isStudio && "pointer-events-none hidden",
       )}
     >
@@ -112,8 +116,8 @@ export function FloatingDock() {
         onPlay={() => setPlaying(true)}
       />
 
-      {/* Optional Mini BGM Capsule linked to enabled Studio tracks */}
-      {activeTrack ? (
+      {/* Optional Mini BGM Capsule for public guests; logged-in authors get the full Studio Background Player */}
+      {!hasStudioPlayer && activeTrack ? (
         <div
           className={cn(
             "anime-glass flex items-center gap-2 rounded-full transition-all duration-300",

@@ -4,8 +4,9 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 
-export function useStudioAuth() {
+export function useStudioAuth(isOnStudio = true) {
   const session = authClient.useSession();
+  const shouldCheckInvite = Boolean(session.data?.user) || isOnStudio;
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authName, setAuthName] = useState("Author");
   const [authEmail, setAuthEmail] = useState("");
@@ -14,9 +15,13 @@ export function useStudioAuth() {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteError, setInviteError] = useState("");
   const [inviteVerified, setInviteVerified] = useState(false);
-  const [inviteChecking, setInviteChecking] = useState(true);
+  const [inviteCheckedOnce, setInviteCheckedOnce] = useState(false);
 
   useEffect(() => {
+    if (!shouldCheckInvite) {
+      return;
+    }
+
     let cancelled = false;
 
     async function checkInvite() {
@@ -36,7 +41,7 @@ export function useStudioAuth() {
         }
       } finally {
         if (!cancelled) {
-          setInviteChecking(false);
+          setInviteCheckedOnce(true);
         }
       }
     }
@@ -46,7 +51,7 @@ export function useStudioAuth() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [shouldCheckInvite]);
 
   async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -116,7 +121,7 @@ export function useStudioAuth() {
     authPassword,
     handleAuth,
     handleInvite,
-    inviteChecking,
+    inviteChecking: shouldCheckInvite && !inviteCheckedOnce,
     inviteCode,
     inviteError,
     inviteVerified,

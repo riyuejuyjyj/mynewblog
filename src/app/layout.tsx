@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { FloatingDock } from "@/components/layout/floating-dock";
+import { StudioGlobalProvider } from "@/components/studio/studio-global-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { blogConfig } from "@/config/site";
 import { siteConfig } from "@/lib/site-metadata";
@@ -109,8 +110,10 @@ export default function RootLayout({
       <body className="min-h-full overflow-x-hidden bg-background text-foreground">
         <ThemeProvider>
           <TRPCReactProvider>
-            {children}
-            <FloatingDock />
+            <StudioGlobalProvider>
+              {children}
+              <FloatingDock />
+            </StudioGlobalProvider>
           </TRPCReactProvider>
         </ThemeProvider>
       </body>

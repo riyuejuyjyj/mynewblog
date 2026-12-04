@@ -2,23 +2,18 @@
 
 import { ArrowLeft, LogOut, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { AccentPicker } from "@/components/accent-picker";
 import { CommentsBoard } from "@/components/studio/comments-board";
-import { useStudioAuth } from "@/components/studio/hooks/use-studio-auth";
-import { useStudioMusicActions } from "@/components/studio/hooks/use-studio-music-actions";
-import {
-  resolveStoredCoverImage,
-  useStudioUpload,
-} from "@/components/studio/hooks/use-studio-upload";
+import { resolveStoredCoverImage } from "@/components/studio/hooks/use-studio-upload";
 import { MarkdownEditor } from "@/components/studio/markdown-editor";
 import { MediaBoard } from "@/components/studio/media-board";
 import { MomentsBoard } from "@/components/studio/moments-board";
-import { MusicBoard } from "@/components/studio/music-board";
 import { PostsBoard } from "@/components/studio/posts-board";
 import { StudioDashboard } from "@/components/studio/studio-dashboard";
 import { StudioGate } from "@/components/studio/studio-gate";
+import { useStudioGlobal } from "@/components/studio/studio-global-provider";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { emptyForm, postToForm, slugify } from "@/components/studio/studio-utils";
 import type {
@@ -26,7 +21,6 @@ import type {
   StudioMomentAccent,
   StudioPost,
   StudioPostForm,
-  StudioView,
 } from "@/components/studio/types";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -46,25 +40,18 @@ function buildExcerpt(form: StudioPostForm) {
 
 export function StudioExperience() {
   const utils = trpc.useUtils();
-  const auth = useStudioAuth();
-  const [activeView, setActiveView] = useState<StudioView>("dashboard");
+  const {
+    activeView,
+    auth,
+    operations,
+    pushOperation,
+    setActiveView,
+    setMusicStageElement,
+    uploadFile,
+    uploadStatus,
+  } = useStudioGlobal();
   const [form, setForm] = useState<StudioPostForm>(emptyForm);
   const [statusMessage, setStatusMessage] = useState("");
-  const [operations, setOperations] = useState<string[]>([
-    "创作室已就绪",
-    "评论审核与 R2 媒体已接入",
-  ]);
-
-  const pushOperation = useCallback((entry: string) => {
-    setOperations((current) => [entry, ...current].slice(0, 6));
-  }, []);
-
-  const { uploadFile, uploadStatus } = useStudioUpload(pushOperation);
-  const music = useStudioMusicActions({
-    activeView,
-    enabled: auth.isAuthenticated,
-    onOperation: pushOperation,
-  });
 
   const overview = trpc.studio.overview.useQuery(undefined, {
     enabled: auth.isAuthenticated,
@@ -448,11 +435,9 @@ export function StudioExperience() {
             <div className={activeView === "music" ? "hidden" : "contents"}>
               {renderWorkspace()}
             </div>
-            <MusicBoard
-              {...music}
-              mode={activeView === "music" ? "full" : "background"}
-              uploadStatus={uploadStatus}
-              onUploadAudio={uploadFile}
+            <div
+              ref={setMusicStageElement}
+              className={activeView === "music" ? "contents" : "hidden"}
             />
           </>
         </StudioShell>

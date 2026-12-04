@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { MusicBackgroundPlayer } from "@/components/studio/music/music-background-player";
 import { MusicBottomPlayer } from "@/components/studio/music/music-bottom-player";
@@ -114,6 +115,7 @@ import { trpc } from "@/trpc/client";
 
 type MusicBoardProps = {
   mode?: "full" | "background";
+  portalTarget?: HTMLElement | null;
   isLoading: boolean;
   isResolving: boolean;
   isSaving: boolean;
@@ -190,11 +192,13 @@ type MusicBoardProps = {
     keyword: string,
   ) => Promise<StudioMusicSearchSourceTestResult>;
   onUpdateChangqingSource: (sourceCode: string) => Promise<void>;
+  onOpenMusicLibrary?: () => void;
   onUploadAudio: (file: File, folder: UploadFolder) => Promise<string | null>;
 };
 
 export function MusicBoard({
   mode = "full",
+  portalTarget = null,
   isLoading,
   isResolving,
   isSaving,
@@ -234,6 +238,7 @@ export function MusicBoard({
   onUpdateSearchSource,
   onTestSearchSource,
   onUpdateChangqingSource,
+  onOpenMusicLibrary,
   onUploadAudio,
 }: MusicBoardProps) {
   const utils = trpc.useUtils();
@@ -411,12 +416,38 @@ export function MusicBoard({
   const currentTrack =
     restoredTrack ?? tracks[currentIndex] ?? tracks[0] ?? null;
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const fallbackLibraryEntry = useMemo(() => {
+    if (currentTrack) return null;
+    return (
+      playHistory[0] ??
+      favorites[0] ??
+      downloads[0] ??
+      playlists.find((playlist) => playlist.items.length > 0)?.items[0] ??
+      null
+    );
+  }, [currentTrack, downloads, favorites, playHistory, playlists]);
+  const fallbackCandidateFromLibrary = useMemo(() => {
+    if (!fallbackLibraryEntry) return null;
+    const candidate = libraryItemToCandidate(fallbackLibraryEntry);
+    if (
+      candidate &&
+      (searchSources.length === 0 ||
+        enabledSearchProviderSet.has(candidate.source))
+    ) {
+      return candidate;
+    }
+    return null;
+  }, [
+    enabledSearchProviderSet,
+    fallbackLibraryEntry,
+    searchSources.length,
+  ]);
   const safeSelectedCandidate =
     selectedCandidate &&
     (searchSources.length === 0 ||
       enabledSearchProviderSet.has(selectedCandidate.source))
       ? selectedCandidate
-      : null;
+      : fallbackCandidateFromLibrary;
   const currentLikeKey = safeSelectedCandidate
     ? getCandidateLikeKey(safeSelectedCandidate)
     : currentTrack
@@ -1512,6 +1543,11 @@ export function MusicBoard({
     const startTime = getPendingPlaybackStartTime();
     clearPendingPlaybackRestore();
 
+    if (!selectedCandidate && !currentTrack && fallbackLibraryEntry) {
+      void playLibraryItem(fallbackLibraryEntry, activeQueueItems, startTime);
+      return;
+    }
+
     if (safeSelectedCandidate) {
       void playCandidate(safeSelectedCandidate, activeQueueItems, startTime);
       return;
@@ -2025,37 +2061,13 @@ export function MusicBoard({
     </AnimatePresence>
   );
 
-  return (
-    <>
-      {audioNode}
-      {mode === "background" ? (
-        <>
-          <MusicBackgroundPlayer
-            currentCandidate={safeSelectedCandidate}
-            currentTime={currentTime}
-            currentTrack={currentTrack}
-            duration={duration}
-            isPlaying={isPlaying}
-            isResolving={isResolving || Boolean(resolvingTrackId)}
-            progress={progress}
-            volume={volume}
-            onDownload={downloadOps.downloadCurrent}
-            onNext={nextTrack}
-            onOpenImmersive={() => setImmersiveOpen(true)}
-            onPrevious={previousTrack}
-            onSeek={handleSeek}
-            onTogglePlay={togglePlay}
-            onVolumeChange={changeVolume}
-          />
-          {immersivePlayer}
-        </>
-      ) : (
-        <motion.section
-          animate={{ opacity: 1, y: 0 }}
-          className="studio-panel flex min-h-[780px] overflow-hidden bg-slate-50/90 p-0 text-slate-950 dark:bg-slate-950/70 dark:text-white"
-          initial={{ opacity: 0, y: 18 }}
-          transition={{ duration: 0.45 }}
-        >
+  const fullBoardContent = (
+    <motion.section
+      animate={{ opacity: 1, y: 0 }}
+      className="studio-panel flex min-h-[780px] overflow-hidden bg-slate-50/90 p-0 text-slate-950 dark:bg-slate-950/70 dark:text-white"
+      initial={{ opacity: 0, y: 18 }}
+      transition={{ duration: 0.45 }}
+    >
           <MusicStudioSidebar
             activeView={sidebarView}
             tracks={tracks}
@@ -2436,6 +2448,38 @@ export function MusicBoard({
 
           {immersivePlayer}
         </motion.section>
+  );
+
+  return (
+    <>
+      {audioNode}
+      {mode === "background" ? (
+        <>
+          <MusicBackgroundPlayer
+            currentCandidate={safeSelectedCandidate}
+            currentTime={currentTime}
+            currentTrack={currentTrack}
+            duration={duration}
+            isPlaying={isPlaying}
+            isResolving={isResolving || Boolean(resolvingTrackId)}
+            progress={progress}
+            sourceStatus={playbackSourceStatus}
+            volume={volume}
+            onDownload={downloadOps.downloadCurrent}
+            onNext={nextTrack}
+            onOpenImmersive={() => setImmersiveOpen(true)}
+            onOpenMusicLibrary={onOpenMusicLibrary}
+            onPrevious={previousTrack}
+            onSeek={handleSeek}
+            onTogglePlay={togglePlay}
+            onVolumeChange={changeVolume}
+          />
+          {immersivePlayer}
+        </>
+      ) : portalTarget ? (
+        createPortal(fullBoardContent, portalTarget)
+      ) : (
+        fullBoardContent
       )}
     </>
   );

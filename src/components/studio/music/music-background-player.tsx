@@ -4,6 +4,7 @@
 
 import {
   Download,
+  ListMusic,
   Maximize2,
   Music2,
   Pause,
@@ -41,6 +42,7 @@ type MusicBackgroundPlayerProps = {
   onDownload: () => void;
   onNext: () => void;
   onOpenImmersive: () => void;
+  onOpenMusicLibrary?: () => void;
   onPrevious: () => void;
   onSeek: (value: number) => void;
   onTogglePlay: () => void;
@@ -60,6 +62,7 @@ export function MusicBackgroundPlayer({
   onDownload,
   onNext,
   onOpenImmersive,
+  onOpenMusicLibrary,
   onPrevious,
   onSeek,
   onTogglePlay,
@@ -117,16 +120,29 @@ export function MusicBackgroundPlayer({
               </span>
             ) : null}
           </div>
-          <Button
-            disabled={!canControl}
-            size="icon"
-            type="button"
-            variant="ghost"
-            title="沉浸播放"
-            onClick={onOpenImmersive}
-          >
-            <Maximize2 className="size-4" />
-          </Button>
+          <div className="flex items-center gap-1">
+            {onOpenMusicLibrary ? (
+              <Button
+                size="icon"
+                type="button"
+                variant="ghost"
+                title="打开创作室音乐库"
+                onClick={onOpenMusicLibrary}
+              >
+                <ListMusic className="size-4" />
+              </Button>
+            ) : null}
+            <Button
+              disabled={!canControl}
+              size="icon"
+              type="button"
+              variant="ghost"
+              title="沉浸播放"
+              onClick={onOpenImmersive}
+            >
+              <Maximize2 className="size-4" />
+            </Button>
+          </div>
         </div>
 
         <div className="px-4 pb-4">
