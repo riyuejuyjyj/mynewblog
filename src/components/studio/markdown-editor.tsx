@@ -1,83 +1,55 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
-
+import { Code2, Eye, PanelLeftClose, SplitSquareHorizontal } from "lucide-react";
 import {
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  Bold,
-  Code2,
-  Eye,
-  FilePlus2,
-  FileText,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  ImageUp,
-  Italic,
-  Link2,
-  List,
-  ListIndentIncrease,
-  ListOrdered,
-  MoreHorizontal,
-  PanelLeftClose,
-  Quote,
-  Save,
-  Send,
-  SplitSquareHorizontal,
-  Trash2,
-  X,
-} from "lucide-react";
-import {
+  type ChangeEvent,
+  type ClipboardEvent,
+  type FormEvent,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type FormEvent,
-  type MouseEvent,
 } from "react";
 
 import {
-  AUTO_SAVE_DELAY_MS,
-  buildChildrenMap,
-  collectDescendantIds,
-  createAutoSaveSnapshot,
-  createNodeId,
   CURRENT_DOC_ID,
-  formatAutoSaveTime,
-  getTitleFromDocName,
-  hasAutoSavePayload,
   initialNodes,
+  type LocalDocNode,
   normalizeDocName,
   ROOT_NODE_ID,
-  type LocalDocNode,
 } from "@/components/studio/editor/editor-helpers";
+import {
+  type EditorMode,
+  EditorToolbar,
+  type RichBlockStyle,
+} from "@/components/studio/editor/editor-toolbar";
+import {
+  type ContextMenuState,
+  EditorWorkspaceSidebar,
+} from "@/components/studio/editor/editor-workspace-sidebar";
+import {
+  type PublishDraft,
+  PublishPostDialog,
+} from "@/components/studio/editor/publish-post-dialog";
 import {
   editableHtmlToMarkdown,
   escapeAttribute,
   markdownToEditableHtml,
   normalizeEditorUrl,
-  serializeParagraphFormat,
   type ParagraphAlign,
+  serializeParagraphFormat,
 } from "@/components/studio/editor/rich-markdown-codec";
+import { useEditorAutoSave } from "@/components/studio/editor/use-editor-autosave";
 import { MarkdownPreview } from "@/components/studio/markdown-preview";
+import { getWordCount, slugify } from "@/components/studio/studio-utils";
 import type {
   StudioPost,
   StudioPostForm,
   UploadFolder,
 } from "@/components/studio/types";
-import { getWordCount, slugify } from "@/components/studio/studio-utils";
-import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TextInputDialog } from "@/components/ui/text-input-dialog";
-import {
-  isSupportedMediaReference,
-  resolveStorageObjectUrl,
-} from "@/lib/storage-object-url";
+import { resolveStorageObjectUrl } from "@/lib/storage-object-url";
 import { cn } from "@/lib/utils";
 
 type MarkdownEditorProps = {
@@ -93,66 +65,6 @@ type MarkdownEditorProps = {
   onSave: (patch?: Partial<StudioPostForm>) => Promise<void>;
   onUploadImage: (file: File, folder: UploadFolder) => Promise<string | null>;
 };
-
-type EditorMode = "write" | "split" | "source" | "preview";
-type RichBlockStyle = "paragraph" | "h1" | "h2" | "h3" | "quote";
-
-type ContextMenuState = {
-  nodeId: string;
-  x: number;
-  y: number;
-};
-
-type CreateDialogState = {
-  parentId: string;
-  type: "folder" | "doc";
-} | null;
-
-type PublishDraft = Pick<
-  StudioPostForm,
-  | "category"
-  | "coverImage"
-  | "excerpt"
-  | "featured"
-  | "mood"
-  | "readingMinutes"
-  | "slug"
-  | "tagsText"
->;
-
-type AutoSaveStatus = "idle" | "pending" | "saving" | "saved" | "error";
-
-const blockStyles: Array<{ label: string; value: RichBlockStyle }> = [
-  { label: "正文", value: "paragraph" },
-  { label: "标题 1", value: "h1" },
-  { label: "标题 2", value: "h2" },
-  { label: "标题 3", value: "h3" },
-  { label: "引用", value: "quote" },
-];
-
-const inlineTools = [
-  {
-    command: "bold",
-    icon: Bold,
-    label: "加粗",
-    markdownAfter: "**",
-    markdownBefore: "**",
-  },
-  {
-    command: "italic",
-    icon: Italic,
-    label: "斜体",
-    markdownAfter: "*",
-    markdownBefore: "*",
-  },
-] as const;
-
-const paragraphAlignTools = [
-  { align: "left", icon: AlignLeft, label: "左对齐" },
-  { align: "center", icon: AlignCenter, label: "居中" },
-  { align: "right", icon: AlignRight, label: "右对齐" },
-  { align: "justify", icon: AlignJustify, label: "两端对齐" },
-] as const;
 
 export function MarkdownEditor({
   form,
@@ -170,25 +82,16 @@ export function MarkdownEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const richEditorRef = useRef<HTMLDivElement>(null);
   const lastRichMarkdownRef = useRef(form.content);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const coverInputRef = useRef<HTMLInputElement>(null);
-  const coverPreviewUrlRef = useRef<string | null>(null);
-  const onSaveRef = useRef(onSave);
-  const latestFormRef = useRef(form);
-  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autoSaveInFlightRef = useRef(false);
-  const lastAutoSavedSnapshotRef = useRef(createAutoSaveSnapshot(form));
+
   const [mode, setMode] = useState<EditorMode>("write");
   const [nodes, setNodes] = useState<LocalDocNode[]>(initialNodes);
   const [activeLocalDocId, setActiveLocalDocId] = useState(CURRENT_DOC_ID);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [createDialog, setCreateDialog] = useState<CreateDialogState>(null);
-  const [pendingTreeDeleteId, setPendingTreeDeleteId] = useState<string | null>(
-    null,
-  );
   const [deletePostOpen, setDeletePostOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [publishDraft, setPublishDraft] = useState<PublishDraft>(() => ({
     category: form.category,
     coverImage: form.coverImage,
@@ -199,251 +102,23 @@ export function MarkdownEditor({
     slug: form.slug,
     tagsText: form.tagsText,
   }));
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [uploadingCover, setUploadingCover] = useState(false);
-  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
-  const [autoSaveStatus, setAutoSaveStatus] =
-    useState<AutoSaveStatus>("idle");
-  const [autoSaveError, setAutoSaveError] = useState("");
-  const [autoSavedAt, setAutoSavedAt] = useState<Date | null>(null);
-  const [autoSaveRevision, setAutoSaveRevision] = useState(0);
+
   const wordCount = useMemo(() => getWordCount(form.content), [form.content]);
-  const autoSaveSnapshot = useMemo(() => createAutoSaveSnapshot(form), [form]);
-  const autoSaveLabel = useMemo(() => {
-    if (activeLocalDocId !== CURRENT_DOC_ID) {
-      return "";
-    }
-
-    if (autoSaveStatus === "pending") {
-      return "等待自动保存";
-    }
-
-    if (autoSaveStatus === "saving") {
-      return "自动保存中";
-    }
-
-    if (autoSaveStatus === "saved") {
-      const timeLabel = formatAutoSaveTime(autoSavedAt);
-
-      return timeLabel ? `已自动保存 ${timeLabel}` : "已自动保存";
-    }
-
-    if (autoSaveStatus === "error") {
-      return autoSaveError ? `自动保存失败：${autoSaveError}` : "自动保存失败";
-    }
-
-    return hasAutoSavePayload(form) ? "自动保存已开启" : "";
-  }, [activeLocalDocId, autoSaveError, autoSaveStatus, autoSavedAt, form]);
-  const coverReference = publishDraft.coverImage.trim();
-  const coverReferenceSupported = isSupportedMediaReference(coverReference);
-  const coverPreviewSrc =
-    coverPreviewUrl ??
-    (coverReferenceSupported ? resolveStorageObjectUrl(coverReference) : "");
-  const coverReferenceLabel = coverReference
-    ? coverReferenceSupported
-      ? coverReference.startsWith("/api/storage/object") ||
-        /^(attachments|covers|gallery|music)\//.test(coverReference)
-        ? "后台代理/R2 对象引用"
-        : "公网或临时图片地址"
-      : "封面引用不可用"
-    : "还没有封面";
-  const publishValidation = useMemo(() => {
-    const normalizedSlug = slugify(publishDraft.slug || form.title);
-    const readingMinutes = Number(publishDraft.readingMinutes);
-    const coverImage = publishDraft.coverImage.trim();
-    const issues = [
-      form.title.trim() ? "" : "需要文章标题",
-      normalizedSlug ? "" : "需要可发布的 slug",
-      form.content.trim() ? "" : "正文还没有内容",
-      publishDraft.excerpt.trim() ? "" : "需要摘要",
-      publishDraft.category.trim() ? "" : "需要分类",
-      coverImage ? "" : "需要封面图片",
-      coverImage && !isSupportedMediaReference(coverImage)
-        ? "封面图片地址不可用"
-        : "",
-      Number.isFinite(readingMinutes) && readingMinutes >= 1 && readingMinutes <= 120
-        ? ""
-        : "阅读时间需在 1-120 分钟之间",
-    ].filter(Boolean);
-
-    return {
-      canPublish: issues.length === 0 && !uploadingCover,
-      issues,
-      normalizedSlug,
-    };
-  }, [form.content, form.title, publishDraft, uploadingCover]);
-  const childrenMap = useMemo(() => buildChildrenMap(nodes), [nodes]);
-  const pendingTreeDeleteNode = useMemo(
-    () => nodes.find((node) => node.id === pendingTreeDeleteId) ?? null,
-    [nodes, pendingTreeDeleteId],
-  );
   const selectedPostId = form.id ?? "";
 
-  useEffect(() => {
-    latestFormRef.current = form;
-  }, [form]);
-
-  useEffect(() => {
-    onSaveRef.current = onSave;
-  }, [onSave]);
-
-  useEffect(() => {
-    lastAutoSavedSnapshotRef.current = createAutoSaveSnapshot(
-      latestFormRef.current,
-    );
-    const resetTimer = setTimeout(() => {
-      setAutoSaveStatus("idle");
-      setAutoSaveError("");
-      setAutoSavedAt(null);
-    }, 0);
-
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
-
-    return () => {
-      clearTimeout(resetTimer);
-    };
-  }, [activeLocalDocId, selectedPostId]);
-
-  useEffect(() => {
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
-
-    const canAutoSave =
-      activeLocalDocId === CURRENT_DOC_ID &&
-      !publishOpen &&
-      !uploadingImage &&
-      !uploadingCover &&
-      !isDeleting;
-
-    if (!canAutoSave || !hasAutoSavePayload(form)) {
-      return;
-    }
-
-    if (autoSaveSnapshot === lastAutoSavedSnapshotRef.current) {
-      return;
-    }
-
-    setAutoSaveStatus("pending");
-    setAutoSaveError("");
-
-    if (isSaving || autoSaveInFlightRef.current) {
-      return;
-    }
-
-    autoSaveTimerRef.current = setTimeout(() => {
-      const snapshotAtStart = createAutoSaveSnapshot(form);
-
-      if (
-        snapshotAtStart === lastAutoSavedSnapshotRef.current ||
-        !hasAutoSavePayload(form)
-      ) {
-        return;
-      }
-
-      autoSaveInFlightRef.current = true;
-      setAutoSaveStatus("saving");
-      let saveSucceeded = false;
-
-      void onSaveRef
-        .current()
-        .then(() => {
-          saveSucceeded = true;
-          lastAutoSavedSnapshotRef.current = snapshotAtStart;
-          setAutoSavedAt(new Date());
-          setAutoSaveStatus("saved");
-          setAutoSaveError("");
-        })
-        .catch((error: unknown) => {
-          setAutoSaveStatus("error");
-          setAutoSaveError(
-            error instanceof Error ? error.message : "请稍后手动保存",
-          );
-        })
-        .finally(() => {
-          autoSaveInFlightRef.current = false;
-
-          const latestSnapshot = createAutoSaveSnapshot(latestFormRef.current);
-
-          if (
-            saveSucceeded &&
-            latestSnapshot !== lastAutoSavedSnapshotRef.current &&
-            hasAutoSavePayload(latestFormRef.current)
-          ) {
-            setAutoSaveRevision((current) => current + 1);
-          }
-        });
-    }, AUTO_SAVE_DELAY_MS);
-
-    return () => {
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
-    };
-  }, [
-    activeLocalDocId,
-    autoSaveRevision,
-    autoSaveSnapshot,
-    form,
-    isDeleting,
-    isSaving,
-    publishOpen,
-    uploadingCover,
-    uploadingImage,
-  ]);
-
-  useEffect(() => {
-    const shouldWarnBeforeUnload =
-      activeLocalDocId === CURRENT_DOC_ID &&
-      hasAutoSavePayload(form) &&
-      autoSaveSnapshot !== lastAutoSavedSnapshotRef.current;
-
-    if (!shouldWarnBeforeUnload) {
-      return;
-    }
-
-    function handleBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-    };
-  }, [activeLocalDocId, autoSaveSnapshot, form]);
-
-  useEffect(
-    () => () => {
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
-    },
-    [],
-  );
-
-  useEffect(
-    () => () => {
-      if (coverPreviewUrlRef.current) {
-        URL.revokeObjectURL(coverPreviewUrlRef.current);
-      }
-    },
-    [],
-  );
+  const { autoSaveLabel, autoSaveStatus, markManuallySaved } =
+    useEditorAutoSave({
+      activeLocalDocId,
+      form,
+      isDeleting,
+      isSaving,
+      onSave,
+      paused: publishOpen || uploadingImage || uploadingCover,
+    });
 
   useEffect(() => {
     const editor = richEditorRef.current;
-
-    if (!editor || mode === "source") {
-      return;
-    }
+    if (!editor || mode === "source") return;
 
     if (
       form.content === lastRichMarkdownRef.current &&
@@ -458,10 +133,7 @@ export function MarkdownEditor({
 
   function updateContentFromRichEditor() {
     const editor = richEditorRef.current;
-
-    if (!editor) {
-      return;
-    }
+    if (!editor) return;
 
     const nextContent = editableHtmlToMarkdown(editor);
     lastRichMarkdownRef.current = nextContent;
@@ -476,10 +148,7 @@ export function MarkdownEditor({
 
   function handleRichPaste(event: ClipboardEvent<HTMLDivElement>) {
     const text = event.clipboardData.getData("text/plain");
-
-    if (!text) {
-      return;
-    }
+    if (!text) return;
 
     event.preventDefault();
     document.execCommand("insertText", false, text);
@@ -488,15 +157,11 @@ export function MarkdownEditor({
 
   function runRichCommand(command: string, value?: string) {
     const editor = richEditorRef.current;
-
-    if (!editor || mode === "source") {
-      return false;
-    }
+    if (!editor || mode === "source") return false;
 
     editor.focus();
     document.execCommand(command, false, value);
     updateContentFromRichEditor();
-
     return true;
   }
 
@@ -505,18 +170,13 @@ export function MarkdownEditor({
     const selection = window.getSelection();
     const anchorNode = selection?.anchorNode;
 
-    if (!editor || !anchorNode || !editor.contains(anchorNode)) {
-      return null;
-    }
+    if (!editor || !anchorNode || !editor.contains(anchorNode)) return null;
 
     const element =
       anchorNode.nodeType === Node.ELEMENT_NODE
         ? (anchorNode as HTMLElement)
         : anchorNode.parentElement;
-
-    if (!element) {
-      return null;
-    }
+    if (!element) return null;
 
     const blockquote = element.closest("blockquote");
     if (blockquote && editor.contains(blockquote)) {
@@ -529,7 +189,6 @@ export function MarkdownEditor({
     }
 
     const block = element.closest("p,h1,h2,h3,ul,ol,pre,div");
-
     return block && block !== editor && editor.contains(block)
       ? (block as HTMLElement)
       : null;
@@ -538,239 +197,25 @@ export function MarkdownEditor({
   function updateSelectedParagraphBlock(
     updater: (element: HTMLElement) => void,
   ) {
-    if (mode === "preview") {
-      return false;
-    }
-
+    if (mode === "preview") return false;
     const editor = richEditorRef.current;
-
-    if (!editor || mode === "source") {
-      return false;
-    }
+    if (!editor || mode === "source") return false;
 
     editor.focus();
-
     let block = getSelectedParagraphBlock();
-
     if (!block) {
       document.execCommand("formatBlock", false, "p");
       block = getSelectedParagraphBlock();
     }
-
-    if (!block) {
-      return false;
-    }
+    if (!block) return false;
 
     updater(block);
     updateContentFromRichEditor();
-
     return true;
   }
 
-  function applyParagraphAlign(align: ParagraphAlign) {
-    if (
-      updateSelectedParagraphBlock((block) => {
-        if (align === "left") {
-          delete block.dataset.align;
-        } else {
-          block.dataset.align = align;
-        }
-
-        block.style.textAlign = "";
-      })
-    ) {
-      return;
-    }
-
-    insertMarkdown(`${serializeParagraphFormat({ align, firstLineIndent: false }, true)}\n`, "");
-  }
-
-  function toggleFirstLineIndent() {
-    if (
-      updateSelectedParagraphBlock((block) => {
-        if (block.dataset.firstLineIndent === "true") {
-          delete block.dataset.firstLineIndent;
-          block.style.textIndent = "";
-        } else {
-          block.dataset.firstLineIndent = "true";
-          block.style.textIndent = "";
-        }
-      })
-    ) {
-      return;
-    }
-
-    insertMarkdown(
-      `${serializeParagraphFormat(
-        { align: "left", firstLineIndent: true },
-        true,
-      )}\n`,
-      "",
-    );
-  }
-
-  function applyInlineFormat(
-    command: "bold" | "italic",
-    markdownBefore: string,
-    markdownAfter: string,
-  ) {
-    if (mode === "preview") {
-      return;
-    }
-
-    if (runRichCommand(command)) {
-      return;
-    }
-
-    insertMarkdown(markdownBefore, markdownAfter);
-  }
-
-  function applyBlockStyle(style: RichBlockStyle) {
-    if (mode === "preview") {
-      return;
-    }
-
-    const blockMap: Record<RichBlockStyle, string> = {
-      h1: "h1",
-      h2: "h2",
-      h3: "h3",
-      paragraph: "p",
-      quote: "blockquote",
-    };
-
-    if (runRichCommand("formatBlock", blockMap[style])) {
-      return;
-    }
-
-    const prefixMap: Record<RichBlockStyle, string> = {
-      h1: "# ",
-      h2: "## ",
-      h3: "### ",
-      paragraph: "",
-      quote: "> ",
-    };
-
-    insertMarkdown(prefixMap[style], "");
-  }
-
-  function applyList(ordered: boolean) {
-    if (mode === "preview") {
-      return;
-    }
-
-    if (runRichCommand(ordered ? "insertOrderedList" : "insertUnorderedList")) {
-      return;
-    }
-
-    insertMarkdown(ordered ? "1. " : "- ", "");
-  }
-
-  function insertCodeBlock() {
-    if (mode === "preview") {
-      return;
-    }
-
-    if (
-      runRichCommand(
-        "insertHTML",
-        "<pre><code>在这里写代码</code></pre><p><br></p>",
-      )
-    ) {
-      return;
-    }
-
-    insertMarkdown("```\n", "\n```");
-  }
-
-  function insertImageReference(url: string, alt: string) {
-    if (mode === "preview") {
-      return;
-    }
-
-    const markdown = `![${alt}](${url})`;
-
-    if (
-      runRichCommand(
-        "insertHTML",
-        `<img src="${escapeAttribute(resolveStorageObjectUrl(url))}" alt="${escapeAttribute(alt)}" data-markdown-src="${escapeAttribute(url)}" /><p><br></p>`,
-      )
-    ) {
-      return;
-    }
-
-    insertMarkdown(markdown, "");
-  }
-
-  function submitLinkDialog(value: string) {
-    if (mode === "preview") {
-      setLinkDialogOpen(false);
-      return;
-    }
-
-    const href = normalizeEditorUrl(value);
-
-    if (!href) {
-      return;
-    }
-
-    if (!runRichCommand("createLink", href)) {
-      insertMarkdown("[", `](${href})`);
-    }
-
-    setLinkDialogOpen(false);
-  }
-
-  function replaceCoverPreviewUrl(value: string | null) {
-    if (coverPreviewUrlRef.current) {
-      URL.revokeObjectURL(coverPreviewUrlRef.current);
-    }
-
-    coverPreviewUrlRef.current = value;
-    setCoverPreviewUrl(value);
-  }
-
-  function getFolderName(folderId: string | null | undefined) {
-    const folder = nodes.find(
-      (node) => node.id === folderId && node.type === "folder",
-    );
-
-    return folder && folder.id !== ROOT_NODE_ID ? folder.name : null;
-  }
-
-  function getActiveParentFolderName() {
-    const activeNode = nodes.find((node) => node.id === activeLocalDocId);
-
-    return getFolderName(activeNode?.parentId);
-  }
-
-  function closePublishDialog() {
-    replaceCoverPreviewUrl(null);
-    setPublishOpen(false);
-  }
-
-  function syncActiveLocalDoc() {
-    if (activeLocalDocId === CURRENT_DOC_ID) {
-      return;
-    }
-
-    setNodes((current) =>
-      current.map((node) =>
-        node.id === activeLocalDocId && node.type === "doc"
-          ? {
-              ...node,
-              content: form.content,
-              name: normalizeDocName(form.title || node.name),
-            }
-          : node,
-      ),
-    );
-  }
-
   function insertMarkdown(before: string, after: string) {
-    if (mode === "preview") {
-      return;
-    }
-
+    if (mode === "preview") return;
     const textarea = textareaRef.current;
 
     if (!textarea) {
@@ -797,211 +242,180 @@ export function MarkdownEditor({
     });
   }
 
-  function openContextMenu(event: MouseEvent, nodeId = ROOT_NODE_ID) {
-    event.preventDefault();
-    event.stopPropagation();
-    setContextMenu({ nodeId, x: event.clientX, y: event.clientY });
+  function applyParagraphAlign(align: ParagraphAlign) {
+    if (
+      updateSelectedParagraphBlock((block) => {
+        if (align === "left") {
+          delete block.dataset.align;
+        } else {
+          block.dataset.align = align;
+        }
+        block.style.textAlign = "";
+      })
+    ) {
+      return;
+    }
+    insertMarkdown(
+      `${serializeParagraphFormat({ align, firstLineIndent: false }, true)}\n`,
+      "",
+    );
   }
 
-  function toggleFolder(nodeId: string) {
+  function toggleFirstLineIndent() {
+    if (
+      updateSelectedParagraphBlock((block) => {
+        if (block.dataset.firstLineIndent === "true") {
+          delete block.dataset.firstLineIndent;
+          block.style.textIndent = "";
+        } else {
+          block.dataset.firstLineIndent = "true";
+          block.style.textIndent = "";
+        }
+      })
+    ) {
+      return;
+    }
+    insertMarkdown(
+      `${serializeParagraphFormat(
+        { align: "left", firstLineIndent: true },
+        true,
+      )}\n`,
+      "",
+    );
+  }
+
+  function applyInlineFormat(
+    command: "bold" | "italic",
+    markdownBefore: string,
+    markdownAfter: string,
+  ) {
+    if (mode === "preview") return;
+    if (runRichCommand(command)) return;
+    insertMarkdown(markdownBefore, markdownAfter);
+  }
+
+  function applyBlockStyle(style: RichBlockStyle) {
+    if (mode === "preview") return;
+    const blockMap: Record<RichBlockStyle, string> = {
+      h1: "h1",
+      h2: "h2",
+      h3: "h3",
+      paragraph: "p",
+      quote: "blockquote",
+    };
+    if (runRichCommand("formatBlock", blockMap[style])) return;
+
+    const prefixMap: Record<RichBlockStyle, string> = {
+      h1: "# ",
+      h2: "## ",
+      h3: "### ",
+      paragraph: "",
+      quote: "> ",
+    };
+    insertMarkdown(prefixMap[style], "");
+  }
+
+  function applyList(ordered: boolean) {
+    if (mode === "preview") return;
+    if (runRichCommand(ordered ? "insertOrderedList" : "insertUnorderedList")) {
+      return;
+    }
+    insertMarkdown(ordered ? "1. " : "- ", "");
+  }
+
+  function insertCodeBlock() {
+    if (mode === "preview") return;
+    if (
+      runRichCommand(
+        "insertHTML",
+        "<pre><code>在这里写代码</code></pre><p><br></p>",
+      )
+    ) {
+      return;
+    }
+    insertMarkdown("```ts\n", "\n```");
+  }
+
+  function insertMathBlock() {
+    if (mode === "preview") return;
+    if (mode !== "source") {
+      setMode("split");
+    }
+    insertMarkdown("\n$$\n", "\n$$\n");
+  }
+
+  function insertImageReference(url: string, alt: string) {
+    if (mode === "preview") return;
+    const markdown = `![${alt}](${url})`;
+    if (
+      runRichCommand(
+        "insertHTML",
+        `<img src="${escapeAttribute(resolveStorageObjectUrl(url))}" alt="${escapeAttribute(alt)}" data-markdown-src="${escapeAttribute(url)}" /><p><br></p>`,
+      )
+    ) {
+      return;
+    }
+    insertMarkdown(markdown, "");
+  }
+
+  function submitLinkDialog(value: string) {
+    if (mode === "preview") {
+      setLinkDialogOpen(false);
+      return;
+    }
+    const href = normalizeEditorUrl(value);
+    if (!href) return;
+
+    if (!runRichCommand("createLink", href)) {
+      insertMarkdown("[", `](${href})`);
+    }
+    setLinkDialogOpen(false);
+  }
+
+  function syncActiveLocalDoc() {
+    if (activeLocalDocId === CURRENT_DOC_ID) return;
     setNodes((current) =>
       current.map((node) =>
-        node.id === nodeId ? { ...node, expanded: !node.expanded } : node,
+        node.id === activeLocalDocId && node.type === "doc"
+          ? {
+              ...node,
+              content: form.content,
+              name: normalizeDocName(form.title || node.name),
+            }
+          : node,
       ),
     );
   }
 
-  function openLocalDoc(node: LocalDocNode) {
-    if (node.type !== "doc") {
-      return;
-    }
-
-    syncActiveLocalDoc();
-    setActiveLocalDocId(node.id);
-
-    if (node.id === CURRENT_DOC_ID) {
-      return;
-    }
-
-    onChange({
-      id: undefined,
-      title: getTitleFromDocName(node.name),
-      slug: slugify(getTitleFromDocName(node.name)),
-      content: node.content ?? "",
-      published: false,
-    });
-  }
-
-  function requestCreate(type: "folder" | "doc", parentId: string) {
-    setCreateDialog({ parentId, type });
-    setContextMenu(null);
-  }
-
-  function createFolder(parentId: string, name: string) {
-    const target = nodes.find((node) => node.id === parentId);
-    const folderParentId = target?.type === "folder" ? parentId : target?.parentId;
-
-    if (!folderParentId) {
-      return;
-    }
-
-    setNodes((current) => [
-      ...current.map((node) =>
-        node.id === folderParentId ? { ...node, expanded: true } : node,
-      ),
-      {
-        id: createNodeId("folder"),
-        parentId: folderParentId,
-        name: name.trim(),
-        type: "folder",
-        expanded: true,
-      },
-    ]);
-    setCreateDialog(null);
-  }
-
-  function createDocument(parentId: string, name: string) {
-    const target = nodes.find((node) => node.id === parentId);
-    const docParentId = target?.type === "folder" ? parentId : target?.parentId;
-
-    if (!docParentId) {
-      return;
-    }
-
-    const docName = normalizeDocName(name);
-    const title = getTitleFromDocName(docName);
-    const docId = createNodeId("doc");
-
-    syncActiveLocalDoc();
-    setNodes((current) => [
-      ...current.map((node) =>
-        node.id === docParentId ? { ...node, expanded: true } : node,
-      ),
-      {
-        id: docId,
-        parentId: docParentId,
-        name: docName,
-        type: "doc",
-        content: `# ${title}\n\n`,
-      },
-    ]);
-    setActiveLocalDocId(docId);
-    onChange({
-      id: undefined,
-      title,
-      slug: slugify(title),
-      content: `# ${title}\n\n`,
-      published: false,
-    });
-    setCreateDialog(null);
-  }
-
-  function submitCreateDialog(value: string) {
-    if (!createDialog) {
-      return;
-    }
-
-    if (createDialog.type === "folder") {
-      createFolder(createDialog.parentId, value);
-      return;
-    }
-
-    createDocument(createDialog.parentId, value);
-  }
-
-  function requestDeleteNode(nodeId: string) {
-    if (nodeId === ROOT_NODE_ID || nodeId === CURRENT_DOC_ID) {
-      setContextMenu(null);
-      return;
-    }
-
-    const node = nodes.find((item) => item.id === nodeId);
-
-    if (!node) {
-      return;
-    }
-
-    setPendingTreeDeleteId(nodeId);
-    setContextMenu(null);
-  }
-
-  function confirmDeleteNode() {
-    if (!pendingTreeDeleteId) {
-      return;
-    }
-
-    const ids = collectDescendantIds(nodes, pendingTreeDeleteId);
-    setNodes((current) => current.filter((item) => !ids.has(item.id)));
-
-    if (ids.has(activeLocalDocId)) {
-      setActiveLocalDocId(CURRENT_DOC_ID);
-    }
-
-    setPendingTreeDeleteId(null);
-  }
-
-  function confirmDeleteCurrentPost() {
-    onDelete();
-    setDeletePostOpen(false);
+  function getActiveParentFolderName() {
+    const activeNode = nodes.find((node) => node.id === activeLocalDocId);
+    const folder = nodes.find(
+      (node) => node.id === activeNode?.parentId && node.type === "folder",
+    );
+    return folder && folder.id !== ROOT_NODE_ID ? folder.name : null;
   }
 
   async function handleEditorImageUpload(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const file = input.files?.[0];
-
-    if (!file) {
-      return;
-    }
+    if (!file) return;
 
     setUploadingImage(true);
-
     try {
       const url = await onUploadImage(file, "attachments");
-
       if (url) {
         insertImageReference(url, file.name);
       }
     } catch {
-      // The parent owns the visible upload status; keep the editor responsive.
+      // Parent displays upload status
     } finally {
       setUploadingImage(false);
       input.value = "";
     }
   }
 
-  async function handleCoverUpload(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-
-    if (!file) {
-      return;
-    }
-
-    setUploadingCover(true);
-    replaceCoverPreviewUrl(URL.createObjectURL(file));
-
-    try {
-      const url = await onUploadImage(file, "covers");
-
-      if (url) {
-        replaceCoverPreviewUrl(null);
-        setPublishDraft((current) => ({ ...current, coverImage: url }));
-        onChange({ coverImage: url });
-      } else {
-        replaceCoverPreviewUrl(null);
-      }
-    } catch {
-      replaceCoverPreviewUrl(null);
-      // The parent owns the visible upload status; keep the editor responsive.
-    } finally {
-      setUploadingCover(false);
-      input.value = "";
-    }
-  }
-
   function openPublishDialog() {
     const parentCategory = getActiveParentFolderName();
-
     setPublishDraft({
       category: form.id ? form.category : parentCategory ?? form.category,
       coverImage: form.coverImage,
@@ -1018,156 +432,37 @@ export function MarkdownEditor({
   async function saveDraft() {
     syncActiveLocalDoc();
     await onSave({ published: false });
-    lastAutoSavedSnapshotRef.current = createAutoSaveSnapshot({
-      ...form,
-      published: false,
-    });
-    setAutoSavedAt(new Date());
-    setAutoSaveStatus("saved");
-    setAutoSaveError("");
+    markManuallySaved({ ...form, published: false });
   }
 
-  async function publishPost() {
-    if (!publishValidation.canPublish) {
-      return;
-    }
-
+  async function publishPost(normalizedSlug: string) {
     const publishPatch = {
       ...publishDraft,
       published: true,
-      slug: publishValidation.normalizedSlug,
+      slug: normalizedSlug,
     };
-
     syncActiveLocalDoc();
     await onSave(publishPatch);
-    lastAutoSavedSnapshotRef.current = createAutoSaveSnapshot({
-      ...form,
-      ...publishPatch,
-    });
-    setAutoSavedAt(new Date());
-    setAutoSaveStatus("saved");
-    setAutoSaveError("");
-    closePublishDialog();
-  }
-
-  function renderLocalNode(node: LocalDocNode, depth = 0) {
-    const isFolder = node.type === "folder";
-    const isActive = node.id === activeLocalDocId;
-    const Icon = isFolder ? (node.expanded ? FolderOpen : Folder) : FileText;
-
-    return (
-      <div key={node.id}>
-        <button
-          type="button"
-          onClick={() => (isFolder ? toggleFolder(node.id) : openLocalDoc(node))}
-          onContextMenu={(event) => openContextMenu(event, node.id)}
-          className={cn(
-            "group flex h-9 w-full items-center gap-2 rounded-xl px-2 text-left text-xs font-bold transition",
-            isActive
-              ? "bg-slate-950 text-white dark:bg-white dark:text-slate-950"
-              : "text-slate-600 hover:bg-white/55 dark:text-slate-300 dark:hover:bg-white/10",
-          )}
-          style={{ paddingLeft: 8 + depth * 14 }}
-        >
-          <Icon className="size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">
-            {node.id === CURRENT_DOC_ID
-              ? normalizeDocName(form.title || "当前文章")
-              : node.name}
-          </span>
-          <MoreHorizontal className="size-3.5 opacity-0 transition group-hover:opacity-60" />
-        </button>
-
-        {isFolder && node.expanded
-          ? (childrenMap[node.id] ?? []).map((child) =>
-              renderLocalNode(child, depth + 1),
-            )
-          : null}
-      </div>
-    );
+    markManuallySaved({ ...form, ...publishPatch });
   }
 
   return (
     <div className="relative" onClick={() => setContextMenu(null)}>
       <section className="grid min-h-[640px] gap-4 xl:min-h-[760px] xl:grid-cols-[280px_minmax(0,1fr)]">
-        <aside
-          className="studio-panel flex min-h-[360px] flex-col overflow-hidden xl:min-h-[760px]"
-          onContextMenu={(event) => openContextMenu(event)}
-        >
-          <div className="border-b border-white/35 px-4 py-4 dark:border-white/10">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.16em] text-coral-700 dark:text-coral-200">
-                  Workspace
-                </p>
-                <h2 className="mt-1 text-lg font-black tracking-[0]">
-                  文档树
-                </h2>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  title="新建目录"
-                  onClick={() => requestCreate("folder", ROOT_NODE_ID)}
-                  className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/60 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-                >
-                  <FolderPlus className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  title="新建文档"
-                  onClick={() => requestCreate("doc", ROOT_NODE_ID)}
-                  className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/60 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-                >
-                  <FilePlus2 className="size-4" />
-                </button>
-              </div>
-            </div>
-            <p className="mt-2 text-xs font-semibold text-slate-400">
-              右键目录或文档，可以新建、删除。
-            </p>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <div className="space-y-1">{renderLocalNode(nodes[0])}</div>
-
-            <div className="mt-5 border-t border-white/35 pt-4 dark:border-white/10">
-              <p className="px-2 text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">
-                数据库文章
-              </p>
-              <div className="mt-2 space-y-1">
-                {posts.length > 0 ? (
-                  posts.map((post) => (
-                    <button
-                      key={post.id}
-                      type="button"
-                      onClick={() => {
-                        syncActiveLocalDoc();
-                        setActiveLocalDocId(CURRENT_DOC_ID);
-                        onOpenPost(post);
-                      }}
-                      className={cn(
-                        "flex h-9 w-full items-center gap-2 rounded-xl px-2 text-left text-xs font-bold transition",
-                        selectedPostId === post.id
-                          ? "bg-coral-100 text-coral-950 dark:bg-coral-400/20 dark:text-coral-100"
-                          : "text-slate-600 hover:bg-white/55 dark:text-slate-300 dark:hover:bg-white/10",
-                      )}
-                    >
-                      <FileText className="size-4 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">
-                        {post.title || "Untitled"}
-                      </span>
-                    </button>
-                  ))
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-white/45 px-3 py-4 text-xs font-semibold text-slate-400 dark:border-white/10">
-                    Neon 里还没有文章，先从当前草稿发布第一篇。
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </aside>
+        <EditorWorkspaceSidebar
+          activeLocalDocId={activeLocalDocId}
+          contextMenu={contextMenu}
+          formTitle={form.title}
+          nodes={nodes}
+          posts={posts}
+          selectedPostId={selectedPostId}
+          onActiveLocalDocChange={setActiveLocalDocId}
+          onChangeForm={onChange}
+          onContextMenuChange={setContextMenu}
+          onNodesChange={setNodes}
+          onOpenPost={onOpenPost}
+          onSyncActiveLocalDoc={syncActiveLocalDoc}
+        />
 
         <section className="studio-panel flex min-w-0 flex-col overflow-hidden">
           <div className="border-b border-white/35 px-4 py-4 dark:border-white/10 sm:px-6">
@@ -1222,168 +517,24 @@ export function MarkdownEditor({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-white/35 bg-white/18 px-3 py-2.5 backdrop-blur-xl dark:border-white/10 dark:bg-black/10 sm:px-4">
-            <input
-              ref={imageInputRef}
-              accept="image/*"
-              className="hidden"
-              type="file"
-              onChange={handleEditorImageUpload}
-            />
-            <select
-              aria-label="段落样式"
-              className="h-9 min-w-28 rounded-xl border border-white/45 bg-white/65 px-3 text-xs font-black text-slate-700 outline-none transition focus:border-coral-300 dark:border-white/10 dark:bg-white/10 dark:text-slate-100"
-              defaultValue="paragraph"
-              onChange={(event) => {
-                applyBlockStyle(event.target.value as RichBlockStyle);
-                event.currentTarget.value = "paragraph";
-              }}
-            >
-              {blockStyles.map((style) => (
-                <option key={style.value} value={style.value}>
-                  {style.label}
-                </option>
-              ))}
-            </select>
-            <span className="mx-1 h-7 w-px bg-slate-200 dark:bg-white/10" />
-            {inlineTools.map((tool) => {
-              const Icon = tool.icon;
-              return (
-                <button
-                  key={tool.label}
-                  type="button"
-                  title={tool.label}
-                  onClick={() =>
-                    applyInlineFormat(
-                      tool.command,
-                      tool.markdownBefore,
-                      tool.markdownAfter,
-                    )
-                  }
-                  className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-                >
-                  <Icon className="size-4" />
-                </button>
-              );
-            })}
-            <span className="mx-1 h-7 w-px bg-slate-200 dark:bg-white/10" />
-            {paragraphAlignTools.map((tool) => {
-              const Icon = tool.icon;
-              return (
-                <button
-                  key={tool.align}
-                  type="button"
-                  title={tool.label}
-                  onClick={() => applyParagraphAlign(tool.align)}
-                  className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-                >
-                  <Icon className="size-4" />
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              title="首行缩进"
-              onClick={toggleFirstLineIndent}
-              className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <ListIndentIncrease className="size-4" />
-            </button>
-            <span className="mx-1 h-7 w-px bg-slate-200 dark:bg-white/10" />
-            <button
-              type="button"
-              title="引用"
-              onClick={() => applyBlockStyle("quote")}
-              className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <Quote className="size-4" />
-            </button>
-            <button
-              type="button"
-              title="项目符号"
-              onClick={() => applyList(false)}
-              className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <List className="size-4" />
-            </button>
-            <button
-              type="button"
-              title="编号列表"
-              onClick={() => applyList(true)}
-              className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <ListOrdered className="size-4" />
-            </button>
-            <button
-              type="button"
-              title="代码块"
-              onClick={insertCodeBlock}
-              className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <Code2 className="size-4" />
-            </button>
-            <button
-              type="button"
-              title="链接"
-              onClick={() => setLinkDialogOpen(true)}
-              className="grid size-9 place-items-center rounded-xl text-slate-500 transition hover:bg-white/70 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <Link2 className="size-4" />
-            </button>
-            <button
-              type="button"
-              title="上传并插入图片"
-              onClick={() => imageInputRef.current?.click()}
-              className="ml-1 inline-flex h-9 items-center gap-2 rounded-xl bg-coral-100 px-3 text-xs font-black text-coral-700 transition hover:bg-coral-200 disabled:opacity-50 dark:bg-coral-400/15 dark:text-coral-200 dark:hover:bg-coral-400/25"
-              disabled={uploadingImage}
-            >
-              <ImageUp className="size-4" />
-              {uploadingImage ? "上传中" : "插图"}
-            </button>
-            {uploadStatus ? (
-              <span className="rounded-full bg-white/45 px-3 py-2 text-[11px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-300 lg:ml-auto">
-                {uploadStatus}
-              </span>
-            ) : null}
-            {autoSaveLabel ? (
-              <span
-                aria-live="polite"
-                className={cn(
-                  "inline-flex min-h-9 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold",
-                  !uploadStatus && "lg:ml-auto",
-                  autoSaveStatus === "error"
-                    ? "bg-coral-100 text-coral-950 dark:bg-coral-400/15 dark:text-coral-100"
-                    : autoSaveStatus === "pending" || autoSaveStatus === "saving"
-                      ? "bg-sky-100 text-sky-950 dark:bg-sky-400/15 dark:text-sky-100"
-                      : "bg-white/45 text-slate-500 dark:bg-white/10 dark:text-slate-300",
-                )}
-              >
-                <Save className="size-3.5" />
-                {autoSaveLabel}
-              </span>
-            ) : null}
-            <div className="flex w-full items-center justify-end gap-2 sm:ml-auto sm:w-auto">
-              <Button
-                type="button"
-                variant="glass"
-                size="sm"
-                disabled={isSaving}
-                onClick={() => void saveDraft()}
-              >
-                <Save className="size-4" />
-                {isSaving ? "保存中" : "保存草稿"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={isSaving}
-                onClick={openPublishDialog}
-              >
-                <Send className="size-4" />
-                发布
-              </Button>
-            </div>
-          </div>
+          <EditorToolbar
+            autoSaveLabel={autoSaveLabel}
+            autoSaveStatus={autoSaveStatus}
+            isSaving={isSaving}
+            uploadStatus={uploadStatus}
+            uploadingImage={uploadingImage}
+            onApplyBlockStyle={applyBlockStyle}
+            onApplyInlineFormat={applyInlineFormat}
+            onApplyList={applyList}
+            onApplyParagraphAlign={applyParagraphAlign}
+            onImageSelected={handleEditorImageUpload}
+            onInsertCodeBlock={insertCodeBlock}
+            onInsertMathBlock={insertMathBlock}
+            onOpenLinkDialog={() => setLinkDialogOpen(true)}
+            onOpenPublishDialog={openPublishDialog}
+            onSaveDraft={() => void saveDraft()}
+            onToggleFirstLineIndent={toggleFirstLineIndent}
+          />
 
           {statusMessage ? (
             <p className="mx-4 mt-3 rounded-2xl bg-emerald-100 px-4 py-3 text-sm font-bold text-emerald-950">
@@ -1429,7 +580,7 @@ export function MarkdownEditor({
                   lastRichMarkdownRef.current = event.target.value;
                   onChange({ content: event.target.value });
                 }}
-                placeholder="Markdown 源码..."
+                placeholder="Markdown 源码（支持 ``` 代码高亮与 $ / $$ 数学公式）..."
                 className="min-h-[560px] resize-none bg-slate-950 px-5 py-7 font-mono text-[14px] leading-7 text-slate-100 outline-none selection:bg-coral-400/30 sm:min-h-[660px] sm:px-8"
               />
             ) : null}
@@ -1458,60 +609,6 @@ export function MarkdownEditor({
         </section>
       </section>
 
-      {contextMenu ? (
-        <div
-          className="fixed z-50 w-44 overflow-hidden rounded-2xl border border-white/55 bg-white/90 p-1 shadow-2xl shadow-slate-950/15 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/90"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => requestCreate("folder", contextMenu.nodeId)}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-950/5 dark:text-slate-200 dark:hover:bg-white/10"
-          >
-            <FolderPlus className="size-4" />
-            新建目录
-          </button>
-          <button
-            type="button"
-            onClick={() => requestCreate("doc", contextMenu.nodeId)}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-slate-700 transition hover:bg-slate-950/5 dark:text-slate-200 dark:hover:bg-white/10"
-          >
-            <FilePlus2 className="size-4" />
-            新建文档
-          </button>
-          <button
-            type="button"
-            onClick={() => requestDeleteNode(contextMenu.nodeId)}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-coral-700 transition hover:bg-coral-100 dark:text-coral-200 dark:hover:bg-coral-400/10"
-          >
-            <Trash2 className="size-4" />
-            删除
-          </button>
-        </div>
-      ) : null}
-
-      <ConfirmDialog
-        confirmLabel="删除"
-        description={
-          pendingTreeDeleteNode?.type === "folder"
-            ? `这会删除目录“${pendingTreeDeleteNode.name}”及其所有本地文档，当前后台文章数据不会被删除。`
-            : `这会删除文档“${pendingTreeDeleteNode?.name ?? "当前文档"}”，当前后台文章数据不会被删除。`
-        }
-        open={Boolean(pendingTreeDeleteNode)}
-        title={
-          pendingTreeDeleteNode?.type === "folder"
-            ? "删除这个目录？"
-            : "删除这个文档？"
-        }
-        onConfirm={confirmDeleteNode}
-        onOpenChange={(open) => {
-          if (!open) {
-            setPendingTreeDeleteId(null);
-          }
-        }}
-      />
-
       <TextInputDialog
         confirmLabel="插入"
         defaultValue="https://"
@@ -1523,34 +620,16 @@ export function MarkdownEditor({
         onOpenChange={setLinkDialogOpen}
       />
 
-      <TextInputDialog
-        defaultValue={
-          createDialog?.type === "folder" ? "新的目录" : "新的文章.md"
-        }
-        description={
-          createDialog?.type === "folder"
-            ? "目录会创建在当前选中的目录下；如果你在文档上打开菜单，会创建在它所在的目录中。"
-            : "文档会创建在当前选中的目录下，并自动切换到新的 Markdown 草稿。"
-        }
-        inputLabel={createDialog?.type === "folder" ? "目录名称" : "文档名称"}
-        open={Boolean(createDialog)}
-        placeholder={createDialog?.type === "folder" ? "例如：随笔" : "例如：第一篇文章.md"}
-        title={createDialog?.type === "folder" ? "新建目录" : "新建文档"}
-        onSubmit={submitCreateDialog}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateDialog(null);
-          }
-        }}
-      />
-
       <ConfirmDialog
         confirmLabel="删除文章"
         description={`这会删除《${form.title || "这篇文章"}》以及评论关联数据，操作完成后不可从后台直接撤回。`}
         isPending={isDeleting}
         open={deletePostOpen}
         title="删除这篇文章？"
-        onConfirm={confirmDeleteCurrentPost}
+        onConfirm={() => {
+          onDelete();
+          setDeletePostOpen(false);
+        }}
         onOpenChange={(open) => {
           if (!open && !isDeleting) {
             setDeletePostOpen(false);
@@ -1558,243 +637,20 @@ export function MarkdownEditor({
         }}
       />
 
-      {publishOpen ? (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-slate-950/45 px-4 py-8 backdrop-blur-xl">
-          <div className="studio-panel max-h-[92vh] w-full max-w-3xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-white/35 px-5 py-4 dark:border-white/10">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.16em] text-coral-700 dark:text-coral-200">
-                  Publish
-                </p>
-                <h2 className="mt-1 text-2xl font-black tracking-[0]">
-                  发布信息
-                </h2>
-              </div>
-              <button
-                type="button"
-                title="关闭"
-                onClick={closePublishDialog}
-                className="grid size-10 place-items-center rounded-full bg-white/35 text-slate-600 transition hover:bg-white/60 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/20"
-              >
-                <X className="size-5" />
-              </button>
-            </div>
-
-            <div className="max-h-[calc(92vh-148px)] overflow-y-auto p-5">
-              <div
-                className={cn(
-                  "mb-4 rounded-2xl px-4 py-3 text-sm font-bold",
-                  publishValidation.canPublish
-                    ? "bg-emerald-100 text-emerald-950 dark:bg-emerald-400/15 dark:text-emerald-100"
-                    : "bg-coral-100 text-coral-950 dark:bg-coral-400/15 dark:text-coral-100",
-                )}
-              >
-                {publishValidation.canPublish
-                  ? "发布信息已完整。"
-                  : publishValidation.issues[0]}
-              </div>
-              <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
-                <div className="space-y-4">
-                  <label className="studio-label block">
-                    Slug
-                    <input
-                      value={publishDraft.slug}
-                      onChange={(event) =>
-                        setPublishDraft((current) => ({
-                          ...current,
-                          slug: slugify(event.target.value),
-                        }))
-                      }
-                      required
-                      className="studio-input mt-2"
-                    />
-                    {publishValidation.normalizedSlug ? (
-                      <p className="mt-2 text-xs font-bold text-slate-500 dark:text-slate-300">
-                        /{publishValidation.normalizedSlug}
-                      </p>
-                    ) : null}
-                  </label>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="studio-label block">
-                      Category
-                      <input
-                        value={publishDraft.category}
-                        onChange={(event) =>
-                          setPublishDraft((current) => ({
-                            ...current,
-                            category: event.target.value,
-                          }))
-                        }
-                        required
-                        className="studio-input mt-2"
-                      />
-                    </label>
-                    <label className="studio-label block">
-                      Mood
-                      <input
-                        value={publishDraft.mood}
-                        onChange={(event) =>
-                          setPublishDraft((current) => ({
-                            ...current,
-                            mood: event.target.value,
-                          }))
-                        }
-                        required
-                        className="studio-input mt-2"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="studio-label block">
-                    Tags
-                    <input
-                      value={publishDraft.tagsText}
-                      onChange={(event) =>
-                        setPublishDraft((current) => ({
-                          ...current,
-                          tagsText: event.target.value,
-                        }))
-                      }
-                      className="studio-input mt-2"
-                      placeholder="Next.js, Blog, Notes"
-                    />
-                  </label>
-
-                  <label className="studio-label block">
-                    Excerpt
-                    <textarea
-                      value={publishDraft.excerpt}
-                      onChange={(event) =>
-                        setPublishDraft((current) => ({
-                          ...current,
-                          excerpt: event.target.value,
-                        }))
-                      }
-                      required
-                      rows={5}
-                      className="studio-input mt-2 resize-none leading-6"
-                    />
-                  </label>
-
-                  <label className="studio-label block">
-                    Reading minutes
-                    <input
-                      value={publishDraft.readingMinutes}
-                      onChange={(event) =>
-                        setPublishDraft((current) => ({
-                          ...current,
-                          readingMinutes: Number(event.target.value),
-                        }))
-                      }
-                      min={1}
-                      max={120}
-                      type="number"
-                      className="studio-input mt-2"
-                    />
-                  </label>
-                </div>
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="studio-label">Cover image</label>
-                    <input
-                      ref={coverInputRef}
-                      accept="image/*"
-                      className="hidden"
-                      type="file"
-                      onChange={handleCoverUpload}
-                    />
-                    <div className="mt-3 aspect-video overflow-hidden rounded-3xl border border-white/45 bg-slate-950/5 dark:border-white/10 dark:bg-white/10">
-                      {coverPreviewSrc ? (
-                        <img
-                          src={coverPreviewSrc}
-                          alt=""
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        <div className="grid size-full place-items-center text-sm font-bold text-slate-400">
-                          No cover
-                        </div>
-                      )}
-                    </div>
-                    <input
-                      value={publishDraft.coverImage}
-                      onChange={(event) =>
-                        setPublishDraft((current) => ({
-                          ...current,
-                          coverImage: event.target.value,
-                        }))
-                      }
-                      required
-                      type="text"
-                      className="studio-input mt-3"
-                      placeholder={uploadingCover ? "封面上传中，完成后会自动写入 URL" : undefined}
-                    />
-                    <p
-                      className={cn(
-                        "mt-2 rounded-2xl px-4 py-3 text-xs font-bold",
-                        coverReference && !coverReferenceSupported
-                          ? "bg-coral-100 text-coral-950 dark:bg-coral-400/15 dark:text-coral-100"
-                          : "bg-white/45 text-slate-500 dark:bg-white/10 dark:text-slate-300",
-                      )}
-                    >
-                      {coverReferenceLabel}
-                    </p>
-                    {uploadingCover ? (
-                      <p className="mt-2 rounded-2xl bg-white/45 px-4 py-3 text-xs font-bold text-slate-500 dark:bg-white/10 dark:text-slate-300">
-                        已先显示本地预览，正在上传到 R2...
-                      </p>
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="glass"
-                      className="mt-3 w-full"
-                      disabled={uploadingCover}
-                      onClick={() => coverInputRef.current?.click()}
-                    >
-                      <ImageUp className="size-4" />
-                      {uploadingCover ? "封面上传中..." : "上传封面到 R2"}
-                    </Button>
-                  </div>
-
-                  <label className="flex items-center justify-between rounded-2xl border border-white/45 bg-white/35 px-4 py-3 text-sm font-black dark:border-white/10 dark:bg-white/10">
-                    设为精选
-                    <input
-                      type="checkbox"
-                      checked={publishDraft.featured}
-                      onChange={(event) =>
-                        setPublishDraft((current) => ({
-                          ...current,
-                          featured: event.target.checked,
-                        }))
-                      }
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/35 px-5 py-4 dark:border-white/10">
-              <Button
-                type="button"
-                variant="glass"
-                onClick={closePublishDialog}
-              >
-                取消
-              </Button>
-              <Button
-                type="button"
-                disabled={isSaving || uploadingCover || !publishValidation.canPublish}
-                onClick={() => void publishPost()}
-              >
-                <Send className="size-4" />
-                {isSaving ? "发布中..." : "确认发布"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <PublishPostDialog
+        draft={publishDraft}
+        formContent={form.content}
+        formTitle={form.title}
+        isSaving={isSaving}
+        open={publishOpen}
+        uploadingCover={uploadingCover}
+        onChangeCoverInForm={(coverImage) => onChange({ coverImage })}
+        onChangeDraft={setPublishDraft}
+        onClose={() => setPublishOpen(false)}
+        onConfirmPublish={publishPost}
+        onUploadImage={onUploadImage}
+        onUploadingCoverChange={setUploadingCover}
+      />
     </div>
   );
 }

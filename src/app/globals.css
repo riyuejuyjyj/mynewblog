@@ -624,6 +624,57 @@
   .animate-vinyl-spin {
     animation: slowSpin 7s linear infinite;
   }
+
+  /* KaTeX display math block card */
+  .anime-math-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-radius: 1rem;
+    border: 1px solid var(--card-border);
+    background: color-mix(in srgb, var(--surface-muted) 72%, transparent);
+    padding: 0.9rem 1.25rem;
+  }
+
+  .anime-math-display .katex-display {
+    margin: 0.2rem 0;
+  }
+
+  /* Night-Sakura / Starlight code syntax token palette */
+  .tok-comment {
+    color: #7982a9;
+    font-style: italic;
+  }
+  .tok-keyword {
+    color: #f472b6;
+    font-weight: 600;
+  }
+  .tok-string {
+    color: #86efac;
+  }
+  .tok-number {
+    color: #fcd34d;
+  }
+  .tok-type {
+    color: #67e8f9;
+  }
+  .tok-function {
+    color: #7dd3fc;
+  }
+  .tok-property {
+    color: #c4b5fd;
+  }
+  .tok-decorator {
+    color: #fda4af;
+  }
+  .tok-tag {
+    color: #fb7185;
+  }
+  .tok-operator {
+    color: #94a3b8;
+  }
+  .tok-plain {
+    color: #e2e8f0;
+  }
 }
 
 /* View Transitions API circular theme ripple (koharu night-sakura reveal) */

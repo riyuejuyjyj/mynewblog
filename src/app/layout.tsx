@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { blogConfig } from "@/config/site";
 import { siteConfig } from "@/lib/site-metadata";
 import { TRPCReactProvider } from "@/trpc/provider";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 const themeBootstrapScript = `

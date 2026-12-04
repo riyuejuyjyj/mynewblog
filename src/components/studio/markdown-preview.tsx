@@ -14,9 +14,11 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
+import { tokenizeCodeLines } from "@/lib/code-highlight";
 import { createMarkdownHeadingId } from "@/lib/markdown";
+import { renderLatexToHtml } from "@/lib/math-render";
 import { resolveStorageObjectUrl } from "@/lib/storage-object-url";
 
 type ParagraphAlign = "left" | "center" | "right" | "justify";
@@ -137,6 +139,11 @@ function CodeBlock({
   language: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const tokenizedLines = useMemo(
+    () => tokenizeCodeLines(code, language),
+    [code, language],
+  );
+  const showLineNumbers = tokenizedLines.length > 1;
 
   async function copyCode() {
     try {
@@ -180,9 +187,40 @@ function CodeBlock({
         </button>
       </div>
       <pre className="m-0 overflow-x-auto bg-transparent p-4 font-mono text-[13px] leading-6 text-slate-100">
-        <code>{code}</code>
+        <code className="grid min-w-max">
+          {tokenizedLines.map((lineTokens, lineIdx) => (
+            <span key={lineIdx} className="inline-flex">
+              {showLineNumbers ? (
+                <span
+                  aria-hidden="true"
+                  className="mr-4 inline-block w-7 shrink-0 select-none text-right text-[11px] text-slate-600"
+                >
+                  {lineIdx + 1}
+                </span>
+              ) : null}
+              <span>
+                {lineTokens.map((tok, tokIdx) => (
+                  <span key={tokIdx} className={`tok-${tok.kind}`}>
+                    {tok.text}
+                  </span>
+                ))}
+              </span>
+            </span>
+          ))}
+        </code>
       </pre>
     </div>
+  );
+}
+
+function MathBlock({ expression }: { expression: string }) {
+  const html = useMemo(() => renderLatexToHtml(expression, true), [expression]);
+
+  return (
+    <div
+      className="anime-math-display my-5 text-slate-900 dark:text-slate-100"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   );
 }
 
@@ -192,7 +230,7 @@ function renderInline(
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   const pattern =
-    /(!\[[^\]]*]\([^)]+\)|\[[^\]]+]\([^)]+\)|`[^`]+`|\|\|[^|]+\|\||\{[^|{}]+\|[^|{}]+\}|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+    /(!\[[^\]]*]\([^)]+\)|\[[^\]]+]\([^)]+\)|`[^`]+`|\$\$[^$\n]+\$\$|\$(?!\s)(?:\\.|[^$\n])+?(?<!\s)\$|\|\|[^|]+\|\||\{[^|{}]+\|[^|{}]+\}|\*\*[^*]+\*\*|\*[^*]+\*)/g;
   let lastIndex = 0;
 
   for (const match of text.matchAll(pattern)) {
@@ -244,6 +282,24 @@ function renderInline(
         >
           {token.slice(1, -1)}
         </code>,
+      );
+    } else if (token.startsWith("$$")) {
+      const html = renderLatexToHtml(token.slice(2, -2), true);
+      nodes.push(
+        <span
+          key={`${token}-${index}`}
+          className="my-2 block overflow-x-auto text-center"
+          dangerouslySetInnerHTML={{ __html: html }}
+        />,
+      );
+    } else if (token.startsWith("$")) {
+      const html = renderLatexToHtml(token.slice(1, -1), false);
+      nodes.push(
+        <span
+          key={`${token}-${index}`}
+          className="mx-0.5 inline-block align-middle"
+          dangerouslySetInnerHTML={{ __html: html }}
+        />,
       );
     } else if (token.startsWith("||")) {
       nodes.push(
@@ -404,6 +460,52 @@ function renderMarkdownBlocks(
         </details>,
       );
 
+      pendingParagraphFormat = createDefaultParagraphFormat();
+      index += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("$$")) {
+      // Single-line display math: $$ E = mc^2 $$
+      if (trimmed.length > 4 && trimmed.endsWith("$$")) {
+        blocks.push(
+          <MathBlock
+            key={`math-single-${index}`}
+            expression={trimmed.slice(2, -2)}
+          />,
+        );
+        pendingParagraphFormat = createDefaultParagraphFormat();
+        index += 1;
+        continue;
+      }
+
+      // Multi-line display math block: $$\n...\n$$
+      const mathLines: string[] = [];
+      const firstLineRest = trimmed.slice(2).trim();
+      if (firstLineRest) {
+        mathLines.push(firstLineRest);
+      }
+      index += 1;
+
+      while (index < lines.length && !lines[index].trim().endsWith("$$")) {
+        mathLines.push(lines[index]);
+        index += 1;
+      }
+
+      if (index < lines.length) {
+        const closingLine = lines[index].trim();
+        const beforeClose = closingLine.slice(0, -2).trim();
+        if (beforeClose) {
+          mathLines.push(beforeClose);
+        }
+      }
+
+      blocks.push(
+        <MathBlock
+          key={`math-${index}`}
+          expression={mathLines.join("\n")}
+        />,
+      );
       pendingParagraphFormat = createDefaultParagraphFormat();
       index += 1;
       continue;
@@ -577,6 +679,7 @@ function renderMarkdownBlocks(
         next.startsWith("#") ||
         next.startsWith("> ") ||
         next.startsWith("```") ||
+        next.startsWith("$$") ||
         next.startsWith(":::") ||
         next.startsWith("+++") ||
         readParagraphFormatLine(next) ||
